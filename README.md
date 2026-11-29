@@ -3,6 +3,13 @@
 The `FPVScout-S3-C5` branch also includes a [dual-board port](docs/s3-c5.md): a
 Waveshare 1.69-inch ESP32-S3 touch display scans 2.4 GHz while a separate C5 Mini
 scans 5.8 GHz and sends its results over UART. Each has its own firmware build.
+The S3 UI includes Spectrum, Control Links, Remote ID, Signal Log and persistent
+settings. Remote ID uses dedicated Wi-Fi/Bluetooth listening windows on the S3;
+raw sweeps resume after leaving that page.
+
+![S3 interface rendered with simulated observations](docs/img/scout-s3-ui.png)
+
+<sub>S3 firmware renderer preview with simulated RF and Remote ID data; not a hardware photograph.</sub>
 
 Standalone receive-only **FPV link scanning** on the RockBase NM-CYD-C5, with selectable portrait and landscape layouts, full-width analog video and a spectrum display.
 

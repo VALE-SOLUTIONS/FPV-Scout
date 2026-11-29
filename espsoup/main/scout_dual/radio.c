@@ -21,6 +21,7 @@ int cmd_parse(char *cmd, char *name, int *argc, char **argv) {
 SOC_RESERVE_MEMORY_REGION(0x3fcd0000, 0x3fce0000, scout_s3_dump);
 #define IQ_BUFFER ((uint32_t *)0x3fcd0000)
 extern void set_chanfreq(unsigned, unsigned);
+extern void set_rf_freq_offset(unsigned, unsigned, int);
 extern void stop_tx_tone(unsigned);
 extern void rom_pbus_workmode(void);
 extern void rom_pbus_xpd_tx_off(void);
@@ -54,10 +55,13 @@ void scout_radio_init(void) {
     ESP_ERROR_CHECK(esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE));
 }
 
-bool scout_radio_capture(unsigned mhz, const uint32_t **words) {
+bool scout_radio_snapshot(unsigned mhz, unsigned n, unsigned rate, const uint32_t **words) {
+    if(n<256 || n>16380 || (rate!=1 && rate!=6)) return false;
 #if CONFIG_IDF_TARGET_ESP32S3
-    /* Scan centers are Wi-Fi channel frequencies: 2412/2432/2452/2472 MHz. */
-    set_chanfreq(mhz, 0);
+    if(mhz<2400 || mhz>2484) return false;
+    bool channel=mhz>=2412 && mhz<=2472 && (mhz-2412)%5==0;
+    set_chanfreq(channel?mhz:2412, 0);
+    if(!channel) set_rf_freq_offset(0,mhz,0);
     stop_tx_tone(1); rom_pbus_workmode(); rom_pbus_xpd_tx_off();
     rom_pbus_xpd_rx_on(1); rom_set_rxclk_en(1);
 #else
@@ -67,14 +71,14 @@ bool scout_radio_capture(unsigned mhz, const uint32_t **words) {
 #endif
     force_rx_gain(0, 0, 0); /* Explicitly release forced gain, matching the existing hardware-AGC mode. */
     esp_rom_delay_us(150);
-    for (unsigned i = 0; i < SCOUT_NFFT; i++) IQ_BUFFER[i] = 0xa5a0055au;
+    for (unsigned i = 0; i < n; i++) IQ_BUFFER[i] = 0xa5a0055au;
 #if CONFIG_IDF_TARGET_ESP32S3
     uint32_t owner = REG_READ(0x600c101c);
     REG_WRITE(0x60033d5c, 0);
     REG_WRITE(0x60033d90, (1u<<6)|(2u<<12)|(3u<<18));
     REG_WRITE(0x600c101c, (owner & ~15u) | 4u);
     /* Existing validated S3 40 MS/s native dump path (divider 1). */
-    uint32_t ctrl = 0x80000000u | (1u<<15) | SCOUT_NFFT;
+    uint32_t ctrl = 0x80000000u | (rate==1?(1u<<15):(1u<<16)) | n;
     REG_WRITE(0x60033d5c, ctrl); REG_WRITE(0x60033d5c, ctrl|(1u<<19));
     REG_WRITE(0x60033d5c, ctrl);
     int64_t start = esp_timer_get_time();
@@ -83,13 +87,17 @@ bool scout_radio_capture(unsigned mhz, const uint32_t **words) {
     REG_WRITE(0x60033d5c, 0); REG_WRITE(0x600c101c, owner);
 #else
     uint32_t owner = REG_READ(SRAM_OWNER_REG);
-    for (unsigned i = 0; i < 4; i++) IQ_BUFFER[SCOUT_NFFT+i] = 0x5a5aa5a5u ^ i;
-    bool done = stock_capture(SCOUT_NFFT, 1);
+    if(rate!=1) return false;
+    for (unsigned i = 0; i < 4; i++) IQ_BUFFER[n+i] = 0x5a5aa5a5u ^ i;
+    bool done = stock_capture(n, rate);
     REG_WRITE(SRAM_OWNER_REG, owner);
     for (unsigned i = 0; i < 4; i++)
-        if (IQ_BUFFER[SCOUT_NFFT+i] != (0x5a5aa5a5u ^ i)) done = false;
+        if (IQ_BUFFER[n+i] != (0x5a5aa5a5u ^ i)) done = false;
 #endif
-    for (unsigned i = 0; i < SCOUT_NFFT; i++) if (IQ_BUFFER[i] == 0xa5a0055au) done = false;
+    for (unsigned i = 0; i < n; i++) if (IQ_BUFFER[i] == 0xa5a0055au) done = false;
     *words = IQ_BUFFER;
     return done;
+}
+bool scout_radio_capture(unsigned mhz, const uint32_t **words) {
+    return scout_radio_snapshot(mhz,SCOUT_NFFT,1,words);
 }

@@ -7,6 +7,24 @@
 #include "freertos/task.h"
 #include <inttypes.h>
 #include <stdio.h>
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "features.h"
+#include "ui_state.h"
+#include "hal/usb_serial_jtag_ll.h"
+static void console_poll(void) {
+    static char line[80];static unsigned used;static bool overflow;
+    char byte;unsigned count=0;
+    /* Same bounded native-USB FIFO reader as common/burst_serial.c. The IDF
+     * nonblocking VFS reader reports no available bytes without an RX driver. */
+    while(count++<128 && usb_serial_jtag_ll_read_rxfifo((uint8_t *)&byte,1)==1) {
+        if(byte=='\n' || byte=='\r') {
+            if(used && !overflow) {line[used]=0;scout_display_command(line);}
+            used=0;overflow=false;
+        } else if(used<sizeof(line)-1)line[used++]=byte;
+        else overflow=true;
+    }
+}
+#endif
 
 void app_main(void) {
     esp_log_level_set("*", ESP_LOG_WARN);
@@ -35,8 +53,16 @@ void app_main(void) {
 #endif
     int64_t report_at=0;
     for (;;) {
-        bool finished = scout_scan_step(&local);
 #if CONFIG_IDF_TARGET_ESP32S3
+        console_poll();
+        unsigned page=scout_display_page();
+        scout_features_mode(page);
+        bool finished=false;
+        if(page==UI_RID)scout_features_poll(esp_timer_get_time());
+        else {
+            finished=scout_scan_step(&local);
+            if(page==UI_CONTROL)scout_control_step(esp_timer_get_time());
+        }
         if (finished) scout_display_history(&local, false);
         uint8_t incoming[256];
         int count = uart_read_bytes(UART_NUM_1, incoming, sizeof(incoming), 0);
@@ -52,6 +78,7 @@ void app_main(void) {
             scout_display_update(&local, &remote, scout_remote_live(now, remote_at)); draw_at=now;
         }
 #else
+        bool finished=scout_scan_step(&local);
         if (finished) {
             uint8_t packet[SCOUT_WIRE_BYTES]; scout_encode(&local, packet);
             int sent=uart_write_bytes(UART_NUM_1, packet, sizeof(packet));

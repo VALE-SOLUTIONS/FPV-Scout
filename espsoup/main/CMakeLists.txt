@@ -6,8 +6,8 @@ if(scout_dual)
     set(dual_sources "scout_dual/app.c" "scout_dual/radio.c" "scout_dual/scan.c")
     set(dual_deps esp_phy esp_wifi nvs_flash esp_timer esp_driver_uart esp-dsp)
     if(IDF_TARGET STREQUAL "esp32s3")
-        list(APPEND dual_sources "scout_dual/display.c")
-        list(APPEND dual_deps esp_driver_spi esp_driver_i2c esp_driver_gpio esp_psram)
+        list(APPEND dual_sources "scout_dual/display.c" "scout_dual/features.c")
+        list(APPEND dual_deps esp_driver_spi esp_driver_i2c esp_driver_gpio esp_psram bt)
     endif()
     idf_component_register(SRCS ${dual_sources}
         PRIV_INCLUDE_DIRS "scout_dual" "common" "../components/cyd_c5"

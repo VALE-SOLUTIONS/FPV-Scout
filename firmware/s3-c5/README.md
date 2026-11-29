@@ -7,6 +7,12 @@ Observed checks: [validation](../../docs/s3-c5-validation.md).
 - `s3/`: Waveshare ESP32-S3-Touch-LCD-1.69, 16 MB flash / 8 MB PSRAM.
 - `c5/`: ESP32-C5HF4 Mini, 4 MB flash / no PSRAM.
 
+The expanded S3 UI was flashed and exercised on hardware. The C5 image was
+rebuilt for the shared-source changes but has not been flashed or RF-tested in
+this UI revision; C5 integration was deferred. Its original bring-up and later
+USB timeout are recorded in validation. Neither image proves calibrated RF
+performance or a completed physical UART link.
+
 Back up before replacing firmware. Use esptool 5.x. From the respective folder:
 
 ```powershell
