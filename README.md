@@ -1,5 +1,9 @@
 # FPV Scout - RockBase NM-CYD-C5
 
+The `FPVScout-S3-C5` branch also includes a [dual-board port](docs/s3-c5.md): a
+Waveshare 1.69-inch ESP32-S3 touch display scans 2.4 GHz while a separate C5 Mini
+scans 5.8 GHz and sends its results over UART. Each has its own firmware build.
+
 Standalone receive-only **FPV link scanning** on the RockBase NM-CYD-C5, with selectable portrait and landscape layouts, full-width analog video and a spectrum display.
 
 <p align="center">

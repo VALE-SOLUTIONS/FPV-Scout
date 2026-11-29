@@ -1,0 +1,3 @@
+b3a54c327d74c57e6f1415bd1423f8f3aa1d880614a225de35c4f06e8b7a66c6  bootloader/bootloader.bin
+7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820  partition_table/partition-table.bin
+c7b6779f33281ab9c690c9123d0a38cbede905838598c546b00dd9fea30b41d6  fpv_scout.bin

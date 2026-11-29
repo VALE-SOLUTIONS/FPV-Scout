@@ -1,3 +1,22 @@
+idf_build_get_property(scout_dual SCOUT_DUAL)
+if(scout_dual)
+    if(NOT IDF_TARGET STREQUAL "esp32s3" AND NOT IDF_TARGET STREQUAL "esp32c5")
+        message(FATAL_ERROR "SCOUT_DUAL requires ESP32-S3 or ESP32-C5")
+    endif()
+    set(dual_sources "scout_dual/app.c" "scout_dual/radio.c" "scout_dual/scan.c")
+    set(dual_deps esp_phy esp_wifi nvs_flash esp_timer esp_driver_uart esp-dsp)
+    if(IDF_TARGET STREQUAL "esp32s3")
+        list(APPEND dual_sources "scout_dual/display.c")
+        list(APPEND dual_deps esp_driver_spi esp_driver_i2c esp_driver_gpio esp_psram)
+    endif()
+    idf_component_register(SRCS ${dual_sources}
+        PRIV_INCLUDE_DIRS "scout_dual" "common" "../components/cyd_c5"
+        REQUIRES ${dual_deps})
+    target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-unused-function)
+    target_link_options(${COMPONENT_LIB} INTERFACE
+        "-T${CMAKE_CURRENT_LIST_DIR}/scout_dual/${IDF_TARGET}_guard.ld")
+    return()
+endif()
 idf_build_get_property(streaming ESP_SDR_STREAMING)
 if(streaming)
     idf_component_register(REQUIRES streaming)

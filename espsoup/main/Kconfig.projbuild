@@ -1,3 +1,16 @@
+menu "FPVScout S3-C5 UART link"
+    config SCOUT_LINK_TX
+        int "UART1 TX GPIO"
+        range 0 48
+        default 43 if IDF_TARGET_ESP32S3
+        default 11
+    config SCOUT_LINK_RX
+        int "UART1 RX GPIO"
+        range 0 48
+        default 44 if IDF_TARGET_ESP32S3
+        default 12
+endmenu
+
 menu "ESP-SDR transport"
 
     config ESP_SDR_UART_ENABLED
