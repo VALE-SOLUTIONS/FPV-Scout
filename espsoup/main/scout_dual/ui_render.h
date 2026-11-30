@@ -206,12 +206,12 @@ static void render_link(void) {
     scout_round(12,64,216,44,8,CYD_RGB(27,38,54));
     cyd_label(22,68,"Pairing mode",CYD_RGB(145,161,182),CYD_RGB(27,38,54),CYD_FONT_SMALL);
     cyd_label(22,85,scout_link.mode==LINK_AUTO?"Auto pair":"Confirm once",CYD_RGB(64,218,190),CYD_RGB(27,38,54),CYD_FONT_UI);
-    const char *state=scout_link.online?"Connected":scout_link.paired?"Saved / reconnecting":scout_link.candidate?"Nearby C5 found":"Waiting for C5";
+    const char *state=scout_link.online?"Connected":scout_link.paired?"Saved / reconnecting":scout_link.pairing?"Pairing...":scout_link.candidate?"Nearby C5 found":"Waiting for C5";
     device_text(18,119,state,CYD_RGB(238,243,250),CYD_FONT_UI);
     const uint8_t *mac=scout_link.candidate?scout_link.candidate_mac:scout_link.peer;
     snprintf(line,sizeof(line),"%02X:%02X:%02X:%02X:%02X:%02X",mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]);
     device_text(18,144,line,CYD_RGB(145,161,182),CYD_FONT_SMALL);
-    device_button(16,174,208,scout_link.candidate?"Confirm this C5":"Open pairing window",scout_link.candidate);
+    device_button(16,174,208,scout_link.pairing?"Pairing...":scout_link.candidate?"Confirm this C5":"Open pairing window",scout_link.candidate);
     device_button(16,218,208,"Forget paired C5",false);device_button(16,278,208,"Geiger sound",false);
     if(scout_link.error){snprintf(line,sizeof(line),"Link error: %d",scout_link.error);device_text(18,258,line,CYD_YELLOW,CYD_FONT_SMALL);}
 }

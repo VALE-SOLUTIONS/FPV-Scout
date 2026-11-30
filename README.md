@@ -1,15 +1,15 @@
 # FPV Scout - RockBase NM-CYD-C5
 
-The `FPVScout-S3-C5` branch also includes a [dual-board port](docs/s3-c5.md): a
-Waveshare 1.69-inch ESP32-S3 touch display scans 2.4 GHz while a separate C5 Mini
-scans 5.8 GHz and sends its results over UART. Each has its own firmware build.
-The S3 UI includes Spectrum, Control Links, Remote ID, Signal Log and persistent
-settings. Remote ID uses dedicated Wi-Fi/Bluetooth listening windows on the S3;
-raw sweeps resume after leaving that page.
+The `FPVScout-S3-C5` branch includes a [dual-board port](docs/s3-c5.md): a
+Waveshare 1.69-inch S3 touch display scans 2.4 GHz while a C5 Mini scans 5.8 GHz.
+Encrypted ESP-NOW carries reports and remote IQ; UART is an optional sweep link.
+The S3 uses the main UI/core with responsive touch, swipes, translucent feedback,
+persistent battery/link status, Control Links, Remote ID, Signal Log and sound.
+See the guide for radio sharing and hardware limits.
 
-![S3 interface rendered with simulated observations](docs/img/scout-s3-ui.png)
+![Actual S3 Settings framebuffer](docs/img/scout-s3-ui.png)
 
-<sub>S3 firmware renderer preview with simulated RF and Remote ID data; not a hardware photograph.</sub>
+<sub>Read from the running S3 framebuffer; battery voltage and C5 status are live device readouts.</sub>
 
 Standalone receive-only **FPV link scanning** on the RockBase NM-CYD-C5, with selectable portrait and landscape layouts, full-width analog video and a spectrum display.
 

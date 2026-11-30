@@ -81,6 +81,8 @@ static int injected_x,injected_y;
 static unsigned device_page;
 static bool device_landscape;
 static bool device_down;
+static unsigned device_parent;
+static bool device_audio_back_link;
 esp_err_t cyd_init_with_bus_hook(void (*setup)(void)){board_init();if(setup)setup();return ESP_OK;}
 esp_err_t cyd_indicator_init(void){return ESP_OK;}
 void cyd_indicator_rate(unsigned hz){(void)hz;}
@@ -89,12 +91,26 @@ void cyd_reclaim_pins(void){}
 bool cyd_frame_ready(void){return pixels!=NULL;}
 void cyd_touch_calibrate(bool force){(void)force;/* Factory calibrated capacitive touch. */}
 bool cyd_boot_pressed(void){return gpio_get_level(0)==0;}
+bool scout_display_touch_pending(void){
+    bool down;portENTER_CRITICAL(&touch_mux);down=touch_visual.down;portEXIT_CRITICAL(&touch_mux);
+    return injected || down || (touch_events && uxQueueMessagesWaiting(touch_events)>0);
+}
+static void port_swipe(unsigned kind,int x,int y);
 static bool board_touch(int *x,int *y) {
-    if(injected){injected=false;*x=injected_x;*y=injected_y;return true;}
-    uint8_t reg=2,data[5];
-    if(i2c_master_transmit_receive(touch,&reg,1,data,sizeof(data),15)!=ESP_OK || (data[0]&15)!=1)return false;
-    int tx=((data[1]&15)<<8)|data[2],ty=((data[3]&15)<<8)|data[4];
-    return scout_viewport(cyd_landscape(),tx,ty,x,y);
+    static bool release;
+    if(release){release=false;return false;}
+    if(injected){injected=false;*x=injected_x;*y=injected_y;release=true;return true;}
+    touch_event_t event;
+    if(!xQueueReceive(touch_events,&event,0))return false;
+    release=true;feedback_x=event.x;feedback_y=event.y;feedback_until=esp_timer_get_time()+160000;
+    bool valid=scout_viewport(cyd_landscape(),event.x,event.y,x,y);
+    if(valid && event.kind!=SCOUT_GESTURE_TAP) {
+        int ex,ey;
+        if(scout_viewport(cyd_landscape(),event.end_x,event.end_y,&ex,&ey))port_swipe(scout_gesture_direction(ex-*x,ey-*y),*x,*y);
+        return false;
+    }
+    if(valid && *x<76 && *y<44){*x=30;*y=20;}
+    return valid;
 }
 static bool port_settings_touch(int x,int y);
 bool cyd_touch(int *x,int *y){return board_touch(x,y) && !port_settings_touch(*x,*y);}
@@ -113,42 +129,161 @@ bool cyd_touch(int *x,int *y){return board_touch(x,y) && !port_settings_touch(*x
 #undef scout_background
 #undef scout_pill
 #undef scout_bg_label_t
+static void port_open_device(unsigned page) {
+    device_parent=scout.page;device_audio_back_link=false;
+    scout_rid_suspend();device_landscape=cyd_landscape();scout_canvas_w=240;scout_canvas_h=320;
+    device_page=page;ui.page=page;device_down=true;
+}
 static bool port_settings_touch(int x,int y) {
-    if(scout.page==SCOUT_SETTINGS && x>=176 && x<232 && y>=6 && y<34){device_landscape=cyd_landscape();scout_canvas_w=240;scout_canvas_h=320;device_page=UI_LINK;ui.page=UI_LINK;device_down=true;return true;}return false;
+    int width=cyd_width();
+    if(scout.page==SCOUT_MENU && x>=width/2+6 && x<width-12 &&
+       y>=SCOUT_MENU_TOOL_Y(cyd_landscape())+SCOUT_MENU_TOOL_PITCH(cyd_landscape()) &&
+       y<SCOUT_MENU_TOOL_Y(cyd_landscape())+SCOUT_MENU_TOOL_PITCH(cyd_landscape())+SCOUT_MENU_TOOL_H(cyd_landscape())) {
+        port_open_device(UI_AUDIO);return true;
+    }
+    if(scout.page!=SCOUT_SETTINGS)return false;
+    if(cyd_landscape() && x>=240 && x<width-8 && y>=6 && y<34){port_open_device(UI_AUDIO);return true;}
+    if((x>=176 && x<232 && y>=6 && y<34) ||
+       (x>=16 && x<width-16 && y>=SCOUT_CALIBRATE_Y && y<SCOUT_CALIBRATE_Y+SCOUT_SETTING_H)) {
+        port_open_device(UI_LINK);return true;
+    }
+    if(x>=16 && x<width-16 && y>=SCOUT_WALLPAPER_Y && y<SCOUT_WALLPAPER_Y+SCOUT_SETTING_H) {
+        scout_open_page(SCOUT_SIGNAL_LOG);return true;
+    }
+    if(x>=16 && x<width-16 && y>=SCOUT_TEST_LED_PORTRAIT_Y && y<SCOUT_TEST_LED_PORTRAIT_Y+SCOUT_SETTING_H) {
+        port_open_device(UI_AUDIO);return true;
+    }
+    return false;
+}
+static void port_swipe(unsigned kind,int x,int y) {
+    (void)x;(void)y;
+    if(kind==SCOUT_GESTURE_RIGHT) {
+        if(device_page) {
+            if(device_page==UI_AUDIO && device_audio_back_link){device_page=ui.page=UI_LINK;}
+            else {device_page=0;scout_canvas_w=device_landscape?320:240;scout_canvas_h=device_landscape?240:320;scout_open_page(device_parent);}
+        } else if(scout.tuner_open)scout_tuner_input(30,20);
+        else if(scout.page==SCOUT_SIGNAL_LOG)scout_log_input(30,20);
+        else if(scout.page==SCOUT_SIGNAL_CAL)scout_cal_input(30,20);
+        else if(scout.video_full)scout_toggle_fullscreen();
+        else if(scout.page!=SCOUT_MENU)scout_navigation_action(SCOUT_NAV_MENU);
+    } else if(!device_page && kind==SCOUT_GESTURE_LEFT && scout.page==SCOUT_SPECTRUM)scout_navigation_action(SCOUT_NAV_RIGHT);
+    else if(!device_page && scout.page==SCOUT_SIGNAL_LOG && scout.log_selection<0 && !scout.log_clear_confirm) {
+        if(kind==SCOUT_GESTURE_UP && (scout.log_page+1)*SCOUT_LOG_ROWS(HEIGHT)<scout_log.count)scout.log_page++;
+        if(kind==SCOUT_GESTURE_DOWN && scout.log_page)scout.log_page--;
+    }
+    scout.dirty=true;
+}
+static void touch_feedback_prepare(void) {
+    int sx,sy,ex,ey;bool down;int64_t at,now=esp_timer_get_time();
+    portENTER_CRITICAL(&touch_mux);
+    down=touch_visual.down;at=touch_visual.at;sx=touch_visual.sx;sy=touch_visual.sy;ex=touch_visual.x;ey=touch_visual.y;
+    portEXIT_CRITICAL(&touch_mux);
+    if(now<feedback_preview_until){down=true;at=now;sx=feedback_preview.x;sy=feedback_preview.y;ex=feedback_preview.end_x;ey=feedback_preview.end_y;}
+    touch_hint="";
+    feedback_visible=(down && now-at<120000) || now<feedback_until;
+    if(!feedback_visible)return;
+    if(down){feedback_x=ex;feedback_y=ey;}
+    int x,y,lx,ly;
+    if(!scout_viewport(cyd_landscape(),sx,sy,&x,&y)){feedback_visible=false;return;}
+    shade_x=x-20;shade_y=y-16;shade_w=40;shade_h=32;shade_alpha=48;
+    if(x<76 && y<44){shade_x=4;shade_y=4;shade_w=72;shade_h=36;}
+    else if(device_page) {
+        const int rows[]={64,124,174,218,278};
+        for(unsigned i=0;i<5;i++){int height=i==0?44:32;if(y>=rows[i] && y<rows[i]+height){shade_x=12;shade_y=rows[i];shade_w=216;shade_h=height;break;}}
+    } else if(scout.page==SCOUT_MENU) {
+        int pitch=SCOUT_ALL_ROW_PITCH(cyd_landscape()),tool_y=SCOUT_MENU_TOOL_Y(cyd_landscape()),tool_pitch=SCOUT_MENU_TOOL_PITCH(cyd_landscape());
+        if(y>=SCOUT_ALL_ROW_Y && y<SCOUT_ALL_ROW_Y+4*pitch){shade_x=16;shade_y=SCOUT_ALL_ROW_Y+(y-SCOUT_ALL_ROW_Y)/pitch*pitch;shade_w=WIDTH-32;shade_h=SCOUT_ALL_ROW_H(cyd_landscape());}
+        else if(y>=tool_y){shade_x=x<WIDTH/2?16:WIDTH/2+6;shade_y=tool_y+(y-tool_y)/tool_pitch*tool_pitch;shade_w=WIDTH/2-22;shade_h=SCOUT_MENU_TOOL_H(cyd_landscape());}
+    } else if(scout.page==SCOUT_SETTINGS) {
+        const int rows[]={44,82,118,154,190,232,270};
+        for(unsigned i=0;i<7;i++)if(y>=rows[i] && y<rows[i]+32){shade_x=16;shade_y=rows[i];shade_w=WIDTH-32;shade_h=32;break;}
+    } else if(scout.page==SCOUT_SPECTRUM && y>=SCOUT_SPEC_Y && y<SCOUT_BUTTON_Y) {
+        shade_x=12;shade_y=SCOUT_SPEC_Y;shade_w=WIDTH-24;shade_h=SCOUT_BUTTON_Y-SCOUT_SPEC_Y-8;
+    } else if(y>=SCOUT_BUTTON_Y){shade_x=x<WIDTH/2?12:WIDTH/2+6;shade_y=SCOUT_BUTTON_Y;shade_w=WIDTH/2-18;shade_h=32;}
+    else if(scout.page==SCOUT_SIGNAL_LOG && y>=SCOUT_LOG_ROW_Y){shade_x=12;shade_y=SCOUT_LOG_ROW_Y+(y-SCOUT_LOG_ROW_Y)/SCOUT_LOG_ROW_H*SCOUT_LOG_ROW_H;shade_w=WIDTH-24;shade_h=32;}
+    if(scout_viewport(cyd_landscape(),ex,ey,&lx,&ly)) {
+        int dx=lx-x,dy=ly-y,motion=abs(dx)>abs(dy)?abs(dx):abs(dy);
+        if(motion>12){shade_alpha=48+(unsigned)(motion>80?80:motion)/2;}
+        unsigned direction=scout_gesture_direction(dx,dy);
+        if(direction==SCOUT_GESTURE_RIGHT){touch_hint=scout.page==SCOUT_MENU && !device_page?"Home":"Back";shade_x=0;shade_y=0;shade_w=dx<WIDTH?dx:WIDTH;shade_h=HEIGHT;}
+        else if(direction==SCOUT_GESTURE_LEFT && scout.page==SCOUT_SPECTRUM && !device_page)touch_hint="Band";
+        else if(direction==SCOUT_GESTURE_UP && scout.page==SCOUT_SIGNAL_LOG)touch_hint="Next";
+        else if(direction==SCOUT_GESTURE_DOWN && scout.page==SCOUT_SIGNAL_LOG)touch_hint="Prev";
+    }
 }
 void scout_display_init(void) {
     DUMP_BUF=heap_caps_malloc(HALF_WORDS*8,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);ESP_ERROR_CHECK(DUMP_BUF?ESP_OK:ESP_ERR_NO_MEM);
     dsps_fft2r_init_fc32(NULL,256);cyd_ui_init();
 }
-void scout_display_tick(void) {
+void scout_display_input(void) {
     if(device_page) {
         int x,y;bool down=board_touch(&x,&y);
         if(down && !device_down) {
-            tap(x,y);device_page=ui.page;
-            if(device_page!=UI_LINK && device_page!=UI_AUDIO){device_page=0;scout_canvas_w=device_landscape?320:240;scout_canvas_h=device_landscape?240:320;scout.touching=true;scout.dirty=true;}
+            unsigned before=ui.page;
+            if(before==UI_AUDIO && !device_audio_back_link && x<76 && y<44)ui.page=UI_HOME;
+            else tap(x,y);
+            if(before==UI_LINK && ui.page==UI_AUDIO)device_audio_back_link=true;
+            device_page=ui.page;
+            if(device_page!=UI_LINK && device_page!=UI_AUDIO){device_page=0;scout_canvas_w=device_landscape?320:240;scout_canvas_h=device_landscape?240:320;scout_open_page(device_parent);scout.touching=true;scout.dirty=true;}
         }
         device_down=down;return;
     }
-    cyd_ui_step();
+    scout_input();
 }
+void scout_display_tick(void){if(!device_page)cyd_ui_step();}
 bool scout_display_packet_radio(void){return scout_features.rid_active;}
 unsigned scout_display_page(void){return scout.page;}
 void scout_display_record(unsigned kind,unsigned mhz,int level,const char *id,int64_t now){(void)kind;(void)mhz;(void)level;(void)id;(void)now;/* Main RID/control own the canonical signal log. */}
 void scout_display_update(const scout_sweep_t *local,const scout_sweep_t *remote,bool live) {
     (void)remote;
+    if(!device_page && scout.dirty) {
+        int64_t now=esp_timer_get_time();
+        if(scout.tuner_open)scout_draw_tuner();
+        else switch(scout.page) {
+            case SCOUT_MENU:scout_draw_all(now);break;
+            case SCOUT_SCAN_PAGE:scout_draw(now);break;
+            case SCOUT_SETTINGS:scout_draw_settings();break;
+            case SCOUT_CONTROL:scout_draw_control(false);break;
+            case SCOUT_REMOTE_ID:scout_draw_remote_id(now);break;
+            case SCOUT_SIGNAL_LOG:scout_draw_signal_log(now);break;
+            case SCOUT_SIGNAL_CAL:scout_draw_calibration(now);break;
+            case SCOUT_SPECTRUM:scout_draw_spectrum_page(now);break;
+            case SCOUT_BENCH:scout_draw_bench(now);break;
+        }
+    }
     if(device_page){ui.page=device_page;ui_render(local,live,esp_timer_get_time());}
-    else if(scout.page==SCOUT_SETTINGS){scout_round(176,6,56,28,7,CYD_RGB(27,38,54));cyd_label(180,12,"Device",CYD_WHITE,CYD_RGB(27,38,54),CYD_FONT_SMALL);}
+    else if(scout.page==SCOUT_SETTINGS) {
+        uint16_t bg=CYD_RGB(10,14,20),button=CYD_RGB(27,38,54),ink=CYD_RGB(238,243,250);
+        scout_round(176,6,56,28,7,button);cyd_label(186,12,"Link",ink,button,CYD_FONT_SMALL);
+        if(cyd_landscape()){scout_round(240,6,72,28,7,button);cyd_label(254,12,"Sound",ink,button,CYD_FONT_SMALL);}
+        const char *labels[]={"Signal Log","C5 connection","Geiger sound"};
+        int ys[]={SCOUT_WALLPAPER_Y,SCOUT_CALIBRATE_Y,SCOUT_TEST_LED_PORTRAIT_Y};
+        for(unsigned i=0;i<3;i++) {
+            if(ys[i]+SCOUT_SETTING_H>HEIGHT-15)continue;
+            cyd_fill(12,ys[i]-2,WIDTH-24,SCOUT_SETTING_H+4,bg);
+            scout_round(16,ys[i],WIDTH-32,SCOUT_SETTING_H,9,button);
+            scout_center(16,ys[i]+8,WIDTH-32,labels[i],ink,button);
+        }
+        cyd_fill(0,HEIGHT-14,WIDTH,14,bg);
+        cyd_label(16,HEIGHT-13,"Swipe right: Back",CYD_RGB(145,161,182),bg,CYD_FONT_SMALL);
+    }
     status_live=live || scout_link.online;status_paused=scout_features.rid_active && scout_link.paired;
     scout_battery_poll(esp_timer_get_time());
     flush();
 }
 void scout_display_command(const char *line) {
-    int x,y;unsigned page;char trailing;
+    int x,y,ex,ey;unsigned page;char trailing;
     if(sscanf(line,"UI TAP %d %d %c",&x,&y,&trailing)==2){injected=true;injected_x=x;injected_y=y;}
+    else if(sscanf(line,"UI PREVIEW %d %d %d %d %c",&x,&y,&ex,&ey,&trailing)==4 && x>=0 && x<240 && ex>=0 && ex<240 && y>=0 && y<280 && ey>=0 && ey<280) {
+        feedback_preview=(touch_event_t){.x=x,.y=y,.end_x=ex,.end_y=ey};feedback_preview_until=esp_timer_get_time()+2000000;
+    }
+    else if(sscanf(line,"UI SWIPE %d %d %d %d %c",&x,&y,&ex,&ey,&trailing)==4 && x>=0 && x<WIDTH && ex>=0 && ex<WIDTH && y>=0 && y<HEIGHT && ey>=0 && ey<HEIGHT) {
+        port_swipe(scout_gesture_direction(ex-x,ey-y),x,y);
+    }
     else if(sscanf(line,"UI PAGE %u %c",&page,&trailing)==1 && page<UI_PAGE_COUNT) {
         device_page=0;scout_rid_stop();
         unsigned map[]={SCOUT_MENU,SCOUT_SPECTRUM,SCOUT_SPECTRUM,SCOUT_CONTROL,SCOUT_REMOTE_ID,SCOUT_SIGNAL_LOG,SCOUT_SETTINGS,SCOUT_SIGNAL_LOG,SCOUT_SETTINGS,SCOUT_SCAN_PAGE,SCOUT_SPECTRUM,SCOUT_BENCH,SCOUT_SIGNAL_CAL,SCOUT_SETTINGS};
-        scout_open_page(map[page]);if(page==UI_LINK || page==UI_AUDIO){device_page=page;ui.page=page;}
+        scout_open_page(map[page]);if(page==UI_LINK || page==UI_AUDIO)port_open_device(page);
     } else if(!strcmp(line,"UI REBOOT")){scout_log_store(&scout_log);esp_restart();}
     else if(!strcmp(line,"UI BATTERY")){printf("BATTERY mv=%d error=%d valid=%u\n",scout_battery.millivolts,scout_battery.error,scout_battery_valid(&scout_battery,esp_timer_get_time()));}
     else if(!strcmp(line,"UI FRAME")) {

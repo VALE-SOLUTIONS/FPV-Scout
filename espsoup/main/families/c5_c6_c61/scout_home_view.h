@@ -24,7 +24,11 @@ static void scout_home_render(const char *version,const char *phase,const char *
         };
         scout_pill(16,y,width-32,SCOUT_ALL_ROW_H(landscape),card,labels,sizeof(labels)/sizeof(labels[0]));
     }
+#ifdef SCOUT_S3_PORT
+    const char *const tools[] = {"Spectrum", "Settings", "Signal Log", "Sound"};
+#else
     const char *const tools[] = {"Spectrum", "Settings", "Signal Log", "Composite"};
+#endif
     const int w = width / 2 - 22, h = SCOUT_MENU_TOOL_H(landscape);
     for (unsigned i = 0; i < sizeof(tools)/sizeof(tools[0]); ++i) {
         const int x = i % 2 ? width / 2 + 6 : 16;

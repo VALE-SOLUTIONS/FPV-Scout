@@ -5,6 +5,10 @@
 #include "draw.h"
 #include "battery.h"
 #include "viewport.h"
+#include "touch_input.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#define SCOUT_S3_PORT 1
 #include "ui_render.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
@@ -23,6 +27,38 @@ static bool status_live,status_paused;
 static uint16_t *transfer;
 static spi_device_handle_t lcd;
 static i2c_master_dev_handle_t touch;
+static QueueHandle_t touch_events;
+typedef scout_touch_event_t touch_event_t;
+static portMUX_TYPE touch_mux=portMUX_INITIALIZER_UNLOCKED;
+static struct {bool down;int sx,sy,x,y;int64_t at;} touch_visual;
+static int shade_x,shade_y,shade_w,shade_h;
+static unsigned shade_alpha;
+static const char *touch_hint="";
+static void touch_feedback_prepare(void);
+static int feedback_x,feedback_y;
+static int64_t feedback_until,feedback_preview_until;
+static touch_event_t feedback_preview;
+static bool feedback_visible;
+static void touch_task(void *unused) {
+    (void)unused;scout_contact_t contact={0};
+    for(;;) {
+        uint8_t reg=2,data[5];int64_t now=esp_timer_get_time();
+        bool read=i2c_master_transmit_receive(touch,&reg,1,data,sizeof(data),10)==ESP_OK;
+        bool expired;
+        portENTER_CRITICAL(&touch_mux);expired=now-touch_visual.at>60000 || (contact.tracking && !touch_visual.down);portEXIT_CRITICAL(&touch_mux);
+        if(read || expired) {
+            int x=read?((data[1]&15)<<8)|data[2]:contact.end_x,y=read?((data[3]&15)<<8)|data[4]:contact.end_y;
+            bool down=read && (data[0]&15)==1 && x<240 && y<280;
+            touch_event_t event;bool accepted=scout_contact_sample(&contact,down,x,y,now,&event);
+            portENTER_CRITICAL(&touch_mux);
+            touch_visual.down=down;touch_visual.at=now;
+            if(down){touch_visual.sx=contact.press.x;touch_visual.sy=contact.press.y;touch_visual.x=x;touch_visual.y=y;}
+            portEXIT_CRITICAL(&touch_mux);
+            if(accepted)(void)xQueueSend(touch_events,&event,0);
+        }
+        vTaskDelay(pdMS_TO_TICKS(8));
+    }
+}
 static void output(int pin,int level) {
     ESP_ERROR_CHECK(gpio_reset_pin(pin));ESP_ERROR_CHECK(gpio_set_direction(pin,GPIO_MODE_OUTPUT));
     ESP_ERROR_CHECK(gpio_set_level(pin,level));
@@ -34,6 +70,7 @@ static void command(uint8_t cmd,const uint8_t *data,unsigned size) {
 }
 static uint16_t status_pixels[280*STATUS_HEIGHT];
 static void status_render(void) {
+    touch_feedback_prepare();
     unsigned width=cyd_landscape()?280:240;char battery[24];int64_t now=esp_timer_get_time();
     bool valid=scout_battery_valid(&scout_battery,now);
     if(valid)snprintf(battery,sizeof(battery),"BAT %d.%02dV",scout_battery.millivolts/1000,(scout_battery.millivolts%1000)/10);
@@ -43,11 +80,19 @@ static void status_render(void) {
         uint16_t *row=status_pixels+y*width;for(unsigned x=0;x<width;x++)row[x]=CYD_RGB(10,14,20);
         cyd_label_overlay_row(row,0,y,width,8,2,battery,valid && scout_battery.millivolts<3400?CYD_RED:CYD_WHITE,CYD_FONT_SMALL);
         cyd_label_overlay_row(row,0,y,width,width-8-cyd_label_width(link,CYD_FONT_SMALL),2,link,status_live?CYD_GREEN:status_paused?CYD_YELLOW:CYD_RED,CYD_FONT_SMALL);
+        cyd_label_overlay_row(row,0,y,width,100,2,touch_hint,CYD_RGB(64,218,190),CYD_FONT_SMALL);
     }
 }
 static uint16_t physical_pixel(unsigned px,unsigned py) {
     int x,y;bool landscape=cyd_landscape();
-    if(scout_viewport(landscape,px,py,&x,&y))return pixels[y*WIDTH+x];
+    if(scout_viewport(landscape,px,py,&x,&y)) {
+        int dx=(int)px-feedback_x,dy=(int)py-feedback_y,distance=dx*dx+dy*dy;
+        if(feedback_visible && distance>=36 && distance<=81)return CYD_RGB(64,218,190);
+        uint16_t color=pixels[y*WIDTH+x];
+        if(feedback_visible && x>=shade_x && x<shade_x+shade_w && y>=shade_y && y<shade_y+shade_h)
+            color=scout_touch_tint(color,CYD_RGB(64,218,190),shade_alpha);
+        return color;
+    }
     return landscape?status_pixels[(STATUS_HEIGHT-1-px)*280+py]:status_pixels[py*240+px];
 }
 static void flush(void) {
@@ -86,6 +131,8 @@ static void board_init(void) {
     i2c_master_bus_handle_t i2c;ESP_ERROR_CHECK(i2c_new_master_bus(&config,&i2c));
     i2c_device_config_t dev={.dev_addr_length=I2C_ADDR_BIT_LEN_7,.device_address=0x15,.scl_speed_hz=400000};
     ESP_ERROR_CHECK(i2c_master_bus_add_device(i2c,&dev,&touch));
+    touch_events=xQueueCreate(1,sizeof(touch_event_t));ESP_ERROR_CHECK(touch_events?ESP_OK:ESP_ERR_NO_MEM);
+    ESP_ERROR_CHECK(xTaskCreate(touch_task,"scout_touch",3072,NULL,5,NULL)==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
     scout_audio_init();scout_battery_init();
 }
 void scout_display_history(const scout_sweep_t *s,bool remote) {

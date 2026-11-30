@@ -27,6 +27,7 @@ static uint32_t nonce,peer_nonce,candidate_nonce;
 static unsigned role;
 static int64_t last_hello,last_poll,last_rx,scan_until,listen_until,auto_until,candidate_at;
 static bool packet_mode,pending_pair,pending_commit;
+static int64_t pair_until,pair_retry;
 static const uint8_t broadcast[6]={255,255,255,255,255,255};
 static uint32_t clock_nonce;
 static int64_t clock_offset;
@@ -96,19 +97,22 @@ static bool derive(const uint8_t *point,const uint8_t *mac,uint32_t other_nonce)
     mbedtls_platform_zeroize(seed,sizeof(seed));mbedtls_platform_zeroize(hash,sizeof(hash));
     peer_nonce=other_nonce;memcpy(scout_link.peer,mac,6);return auth_init() && add_peer(mac,pair.key);
 }
-static void send_message(uint8_t type,const void *body,unsigned length,bool discovery) {
+static bool send_message(uint8_t type,const void *body,unsigned length,bool discovery) {
     uint8_t packet[LINK_MAX_PACKET];
-    if(!discovery && (!auth_key || length>LINK_MAX_BODY-16))return;
+    if(!discovery && (!auth_key || length>LINK_MAX_BODY-16))return false;
     unsigned size=link_encode(packet,type,(uint8_t)role,nonce,discovery?0:peer_nonce,
                               (uint32_t)(esp_timer_get_time()/1000),body,length);
     if(size && !discovery) {
         length+=16;size+=16;packet[20]=length;packet[21]=length>>8;
         size_t tag_size=0;
         if(psa_mac_compute(auth_key,PSA_ALG_TRUNCATED_MAC(PSA_ALG_HMAC(PSA_ALG_SHA_256),16),
-                           packet,LINK_HEADER+length-16,packet+LINK_HEADER+length-16,16,&tag_size)!=PSA_SUCCESS || tag_size!=16)return;
+                           packet,LINK_HEADER+length-16,packet+LINK_HEADER+length-16,16,&tag_size)!=PSA_SUCCESS || tag_size!=16)return false;
         scout_put32(packet+LINK_HEADER+length,scout_crc32(packet,LINK_HEADER+length));
     }
-    if(size && esp_now_send(discovery?broadcast:pair.mac,packet,size)==ESP_OK)scout_link.sent++;
+    if(!size)return false;
+    esp_err_t error=esp_now_send(discovery?broadcast:pair.mac,packet,size);scout_link.error=error;
+    if(error!=ESP_OK)return false;
+    scout_link.sent++;return true;
 }
 static void enter_packet(bool enable) {
     if(enable==packet_mode)return;
@@ -162,7 +166,7 @@ void scout_link_set_mode(unsigned mode) {
     if(e==ESP_OK){e=nvs_set_u8(h,"pair_mode",(uint8_t)mode);if(e==ESP_OK)e=nvs_commit(h);nvs_close(h);}
     scout_link.error=e;if(e==ESP_OK)scout_link.mode=mode;
 }
-void scout_link_confirm(void) {if(scout_link.candidate)scout_link.confirm_pending=true;}
+void scout_link_confirm(void) {if(scout_link.candidate && !scout_link.pairing)scout_link.confirm_pending=true;}
 void scout_link_pair_window(void) {auto_until=esp_timer_get_time()+8000000;listen_until=auto_until;}
 void scout_link_forget(void) {
     if(role==LINK_S3 && scout_link.paired && scout_link.ready) {
@@ -174,7 +178,7 @@ void scout_link_forget(void) {
     scout_link.error=e;if(e!=ESP_OK)return;
     if(peer_valid(pair.mac))(void)esp_now_del_peer(pair.mac);
     if(auth_key){(void)psa_destroy_key(auth_key);auth_key=0;}
-    memset(&pair,0,sizeof(pair));scout_link.paired=scout_link.online=scout_link.candidate=false;pending_pair=pending_commit=false;peer_nonce=0;
+    memset(&pair,0,sizeof(pair));scout_link.paired=scout_link.online=scout_link.candidate=scout_link.pairing=false;pending_pair=pending_commit=false;peer_nonce=0;
     (void)key_init();scout_link_pair_window();
 }
 static void process(const inbox_t *packet,int64_t now,const scout_sweep_t *local,scout_sweep_t *remote) {
@@ -185,9 +189,10 @@ static void process(const inbox_t *packet,int64_t now,const scout_sweep_t *local
         if(known){peer_nonce=m.nonce;return;}
         if(scout_link.paired || m.length!=65 || m.body[0]!=4 || !link_same_start(age,m.age_ms))return;
         if(role==LINK_S3) {
+            if(pending_pair && memcmp(packet->source,pair.mac,6))return;
             scout_link.candidate=true;memcpy(scout_link.candidate_mac,packet->source,6);
             memcpy(candidate_key,m.body,65);candidate_nonce=m.nonce;candidate_at=now;scout_link.rssi=packet->rssi;
-            if(scout_link.mode==LINK_AUTO && now<auto_until)scout_link.confirm_pending=true;
+            if(scout_link.mode==LINK_AUTO && now<auto_until && !scout_link.pairing)scout_link.confirm_pending=true;
         }
         return;
     }
@@ -204,7 +209,7 @@ static void process(const inbox_t *packet,int64_t now,const scout_sweep_t *local
     if(clock_nonce!=m.nonce){clock_nonce=m.nonce;clock_offset=packet->received_at-(int64_t)m.age_ms*1000;}
     if(m.type==LINK_ACK && role==LINK_S3 && m.length==1) {
         peer_nonce=m.nonce;
-        if(pending_pair && save_pair()){scout_link.paired=true;pending_pair=false;scout_link.candidate=false;}
+        if(pending_pair && save_pair()){scout_link.paired=true;pending_pair=false;scout_link.pairing=false;scout_link.candidate=false;}
         if(scout_link.paired){pending_commit=m.body[0]==0;last_rx=packet->received_at;}
     } else if(m.type==LINK_COMMIT && role==LINK_C5 && (pending_pair || scout_link.paired)) {
         peer_nonce=m.nonce;
@@ -227,11 +232,13 @@ static void process(const inbox_t *packet,int64_t now,const scout_sweep_t *local
             enter_packet(false);const uint32_t *words;int64_t start=esp_timer_get_time();
             bool ok=scout_radio_snapshot(mhz,count,rate,&words);
             server.elapsed=(unsigned)(esp_timer_get_time()-start);server.t0=scout_radio_last_t0;
-            server.id=id;server.error=ok?0:1;server.bytes=ok?(count*20+7)/8:0;
+            server.active=false;server.id=id;server.error=ok?0:1;server.bytes=ok?(count*20+7)/8:0;
             if(ok){link_pack_iq20(words,count,(uint8_t *)0x40820000u);server.crc=scout_crc32((const uint8_t *)0x40820000u,server.bytes);}
             enter_packet(true);
         }
-        server.next=0;server.active=true;server.expires=now+1500000;listen_until=now+1500000;
+        /* A duplicate request keeps an active transfer moving toward its tail. */
+        if(!server.active || server.id!=id)server.next=0;
+        server.active=true;server.expires=now+1500000;listen_until=now+1500000;
 #endif
     } else if(m.type==LINK_CHUNK && role==LINK_S3 && client.active && m.length>=28 && scout_get32(m.body)==client.id) {
         unsigned offset=m.body[4]|(unsigned)m.body[5]<<8,bytes=m.body[6]|(unsigned)m.body[7]<<8;
@@ -258,7 +265,8 @@ static void server_step(int64_t now) {
     scout_put32(body+12,(uint32_t)server.t0);scout_put32(body+16,(uint32_t)((uint64_t)server.t0>>32));
     scout_put32(body+20,server.crc);scout_put32(body+24,server.elapsed);
     if(count)memcpy(body+28,(const uint8_t *)0x40820000u+server.next,count);
-    send_message(LINK_CHUNK,body,28+count,false);server.next+=count;
+    if(!send_message(LINK_CHUNK,body,28+count,false))return;
+    server.next+=count;
     if(server.error || server.next>=server.bytes){server.active=false;listen_until=now+20000;}
 #else
     (void)now;
@@ -272,6 +280,7 @@ bool scout_link_step(int64_t now,const scout_sweep_t *local,scout_sweep_t *remot
     /* Reacquisition occasionally spans an entire peer cycle, avoiding phase lockout. */
     if(role==LINK_C5 && now-last_rx>=2000000 && now%5000000<600000)window=true;
     if(scout_link_hold)window=true;
+    if(uxQueueMessagesWaiting(inbox)>0){window=true;if(listen_until<now+20000)listen_until=now+20000;}
     enter_packet(window);
     inbox_t packet;while(xQueueReceive(inbox,&packet,0))process(&packet,now,local,remote);
     if(scout_link.candidate && now-candidate_at>5000000)scout_link.candidate=false;
@@ -283,10 +292,16 @@ bool scout_link_step(int64_t now,const scout_sweep_t *local,scout_sweep_t *remot
         }
         if(role==LINK_S3 && scout_link.confirm_pending && scout_link.candidate && !scout_link.paired) {
             if(derive(candidate_key,scout_link.candidate_mac,candidate_nonce)) {
-                uint8_t request[75];memcpy(request,pair.mac,6);memcpy(request+6,public_key,65);scout_put32(request+71,candidate_nonce);
-                send_message(LINK_PAIR,request,sizeof(request),true);pending_pair=true;
+                pending_pair=true;scout_link.pairing=true;pair_until=now+10000000;pair_retry=0;
             }
             scout_link.confirm_pending=false;
+        }
+        if(role==LINK_S3 && pending_pair && !scout_link.paired) {
+            if(now>=pair_until){pending_pair=false;scout_link.pairing=false;scout_link.error=ESP_ERR_TIMEOUT;}
+            else if(now>=pair_retry) {
+                uint8_t request[75];memcpy(request,pair.mac,6);memcpy(request+6,public_key,65);scout_put32(request+71,candidate_nonce);
+                send_message(LINK_PAIR,request,sizeof(request),true);pair_retry=now+100000;
+            }
         }
         if(role==LINK_S3 && scout_link.paired && peer_nonce && now-last_poll>=20000) {
             if(pending_commit)send_message(LINK_COMMIT,NULL,0,false);
@@ -305,16 +320,17 @@ const char *scout_link_snapshot(unsigned mhz,unsigned n,unsigned rate,uint32_t *
     memset(&client,0,sizeof(client));client.active=true;client.id=esp_random();if(!client.id)client.id=1;
     client.out=out;client.words=n;uint8_t request[10]={0};scout_put32(request,client.id);
     request[4]=mhz;request[5]=mhz>>8;request[6]=n;request[7]=n>>8;request[8]=rate;
-    int64_t end=esp_timer_get_time()+900000,retry=0;
+    int64_t end=esp_timer_get_time()+1200000,retry=0;bool interrupted=false;
     do {
         int64_t now=esp_timer_get_time();
         if(now>=retry){send_message(LINK_REQUEST,request,sizeof(request),false);retry=now+220000;}
         inbox_t message;while(xQueueReceive(inbox,&message,0))process(&message,now,NULL,NULL);
         if(client.complete)break;
+        if(scout_display_touch_pending()){interrupted=true;break;}
         vTaskDelay(pdMS_TO_TICKS(1));
     }while(esp_timer_get_time()<end);
     client.active=false;enter_packet(previous);
-    if(!client.complete)return "ERR C5 snapshot timeout\n";
+    if(!client.complete)return interrupted?"ERR C5 snapshot interrupted\n":"ERR C5 snapshot timeout\n";
     if(client.error)return "ERR C5 capture failed\n";
     if(scout_crc32((const uint8_t *)out,client.bytes)!=client.crc)return "ERR C5 snapshot CRC\n";
     link_unpack_iq20(out,n);*elapsed=client.elapsed;*capture_t0=client.t0;return NULL;

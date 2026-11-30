@@ -9,13 +9,13 @@ and C5 Mini. Read the [guide](../../docs/s3-c5.md) and
   Geiger clicks and pairing settings.
 - `c5/`: ESP32-C5HF4 Mini, 4 MB flash / no PSRAM; 5.8 GHz sweeps and remote IQ.
 
-The S3 image was flashed and its actual UI framebuffers inspected. The latest
-C5 image is compile-checked but awaits a BOOT reconnect to flash. Initial
-wireless pairing/report delivery was observed on an earlier build. Sustained link
-reconnection and raw-IQ transport still require validation of the latest image.
-Battery readings are measured voltage, not a charge-percentage estimate.
-Physical RF sources and battery/meter checks remain pending. The one-way UART
-link has never been wired. SD and wired Composite output hardware are absent.
+Both firmware targets were flashed and hash-verified. Initial Auto pairing,
+Confirm-once pairing, saved-peer reconnect and wireless raw-IQ transfers have
+been exercised. The S3 UI includes release-based touch, Back/Spectrum/Log
+swipes, a translucent interaction wash and persistent voltage/link status.
+See the validation notes for limits and remaining physical checks. Battery is
+measured voltage, not a charge-percentage estimate. SD and wired Composite
+output hardware are absent; the one-way UART link has not been wired.
 
 Use esptool 5.x from each target folder, with the actual USB port:
 

@@ -1,87 +1,94 @@
 # S3-C5 validation
 
-## Current revision
+## Current implementation
 
-The firmware now uses the original main UI/core on the S3, a wireless C5
-snapshot/sweep backend, two startup pairing modes, band-specific Geiger audio,
-and a persistent measured-battery / connection strip. Hardware results below
-must be read with their revision context.
+Both boards have separate compiled firmware. The S3 uses the original main
+UI/core with a measured-battery/link strip, touch/swipe handling, translucent
+feedback, simplified Settings and band-specific sound. The C5 provides 5.8 GHz
+sweeps and authenticated remote IQ snapshots over ESP-NOW.
 
 ## Passed host checks
 
-- UART framing: CRC reference vector, decode, truncation, resynchronization,
-  50,000 malformed/random bytes, stale timing, missing bins and frequency bounds.
-- Actual sweep FFT path with mocked radio/DFT: tone direction, amplitude, bin
-  mapping, all 120 display bins, range edges and capture failures.
-- UI state/renderer: navigation, held plots, confirmation, log rollover,
-  preference validation, framebuffer guards and 10,000 touch coordinates.
-- Original main navigation: calibration workflows and persistence, menu RF
-  ownership handoffs, startup selection, fullscreen video and LQ rechecks.
-- Original signal-log storage: reboot/first/last/lost times, archive collisions,
-  SD failures and clearing only after verified export.
-- C Remote ID parser against the original Wi-Fi Beacon/NAN and Bluetooth
-  legacy/extended fixtures, with malformed-input rejection.
-- RF classifiers: SF5–SF8 synthetic chirps, S3 native 16-to-2 MS/s DDC,
-  OFDM profiles including Avatar, noise and constant-carrier rejection,
-  original broad-band shape classifier and null quality pointers.
-- Original C analog detector and video decoder: PAL/NTSC, both polarities,
-  noise, tone rejection, lock/resume, progressive fields, picture reconstruction,
-  impulse rejection and format stability in both orientations (assertions enabled).
-- Pair window boundary at exactly 3000 ms; packet bounds/truncation/CRC;
-  IQ20 packing and in-place unpacking; battery stale/error/range handling;
-  complete portrait/landscape viewport coordinate bounds; Geiger pitch,
-  rate, fairness, mute, stale-data stop and temporary test tones.
+- CRC reference vector, framing/truncation/resynchronization, 50,000 malformed
+  bytes, missing bins and stale/range handling.
+- Actual sweep FFT/bin pipeline using a mocked radio/DFT: frequency, amplitude,
+  all 120 display bins, range edges and capture failures.
+- UI framebuffer guards, navigation, preferences, confirmations, log rollover
+  and 10,000 touch coordinates.
+- Original main navigation/state machine, calibration and preference persistence,
+  radio handoffs, fullscreen video and unstable-LQ rechecks.
+- Original log storage: reboot/first/last/lost times, SD errors, archive collisions
+  and clearing only after a verified export.
+- Original C analog detector/video decoder: PAL/NTSC, polarity, noise, tone
+  rejection, lock/resume, progressive fields, picture reconstruction and format
+  stability in both orientations, with assertions explicitly enabled.
+- Remote ID Beacon/NAN and Bluetooth legacy/extended fixtures plus malformed
+  input rejection. No actual aircraft is implied by synthetic tests.
+- SF5-SF8 chirps, the actual 16-to-2 MS/s DDC with 1600 output samples, OFDM
+  profiles including Avatar, broad-band shape classification, noise/CW rejection
+  and null-quality handling.
+- Three-second pairing boundary, packet bounds/CRC, IQ20 packing/in-place
+  unpacking, battery error/range/staleness, complete viewport coordinate bounds,
+  Geiger pitch/rate/fairness/mute/staleness and temporary test tones.
+- Actual contact-to-gesture pipeline: no tap before a swipe, release-only action,
+  held contact and chatter suppression, directional boundaries, diagonal/short
+  drag rejection, RGB565 tint endpoints and clamping.
 
 ## Hardware evidence
 
-- Original flash contents were backed up privately before recovery/flashing.
-- Initial C5 independent 5.8 GHz sweeps ran around 300 ms with zero errors.
-- Earlier compact S3 UI: user confirmed physical touch and readability;
-  USB-driven navigation and four preferences survived an actual reboot.
-  Two Remote ID visits observed ordinary Wi-Fi and BLE reports with no listener
-  errors; those were not aircraft Remote ID detections. Six control passes had
-  zero capture errors. These results predate the original-main adapter.
-- First wireless C5 image was flashed and hash-verified, then its bounded
-  capture revision was flashed and hash-verified. Runtime reported roughly
-  260 ms sweeps, zero capture errors and link initialization error zero.
-- Original-main S3 image (before the battery/status-strip additions) was
-  flashed and hash-verified. Main UI initialization succeeded. A DDC adapter
-  success-contract mismatch observed during this run was fixed afterward.
-- After the user powered both boards together, Auto pairing saved the peer
-  on both boards, and the S3 received 40 changing C5 sweep reports. Saved peer
-  state was present in subsequent serial reads. This establishes initial
-  pairing/report delivery, not a sustained reliability qualification.
-- Native USB intermittently stopped accepting reads/writes on the C5 during
-  continued tests. Reconnecting restored it. Packet-mode PHY restoration and
-  packet-window handling were revised; the latest revision still needs the
-  two-board reliability run recorded below.
-
-- Final S3 UI/style build was flashed and hash-verified (1031120 bytes).
-  Ten actual panel framebuffers were captured: Home, Analog, Digital/Spectrum,
-  Control, Remote ID, Log, Settings, Calibration, Pairing and Geiger. Home,
-  Settings, Analog, Remote ID, Pairing and Sound were visually inspected.
-- Battery/status-strip S3 build was flashed and hash-verified. Actual LCD
-  framebuffer was captured and inspected: the strip and main Settings controls
-  do not overlap. The calibrated ADC reported 4056 mV, error zero. This is an
-  electrical reading, not meter calibration or proof of an attached battery.
-- Original-main Control Links completed a full pass with zero capture errors
-  after correcting the DDC boolean success contract. Native raw sweeps also
-  continued with zero errors. No known control transmitter was supplied.
-
-## Pending hardware validation
-
-- Flash C5 and verify the final ESP-NOW state restoration/link-transition
-  revision. The S3 has this revision; C5 awaits its BOOT reconnect.
-- Confirm-once pairing, saved-peer reconnection and two-sided forget behavior.
-- Sustained dual-band sweep delivery and wireless raw-IQ snapshot transfer.
-- Battery voltage against a meter, both battery and USB operation; physical
-  sound pitch/volume and status-strip readability in both orientations. Both
-  software sound-test buttons were exercised without a driver error; no audio
+- Private full-flash backups were taken before recovery. They are excluded from
+  source, firmware packages and GitHub uploads.
+- Both current firmware targets were flashed and esptool verified their hashes.
+- Independent S3 2.4 GHz and C5 5.8 GHz sweep counters advance, with zero raw
+  capture errors in the recorded bench runs. This is not calibrated sensitivity.
+- Initial Auto pairing saved both peers and delivered 40 changing C5 sweeps.
+- Confirm-once pairing was exercised on hardware after restarting both boards
+  together. Both reported paired=1, online=1, mode=0, error=0. The handshake now
+  retries, avoiding a missed one-shot request outside a C5 listening window.
+- A saved pair reconnected after flashing/restarting only the S3 while the C5
+  remained running. Reconfirmation and matched subsequent boot times were not
+  required. Recorded C5 sequence counters continued advancing on the S3.
+- Wireless IQ requests succeeded for 1024 samples at 40 MS/s and the maximum
+  16380 samples at 20 MS/s; the complete assembled packet data passed CRC checks.
+  A later intermittent timeout exposed retries restarting an unfinished stream.
+  The current fix preserves an active stream's progress, retries a chunk when
+  enqueue fails, and uses a bounded 1.2-second client deadline. Finger contact
+  interrupts the wait so navigation remains responsive.
+- The queued-RX radio transition fix removed the peer-channel mismatch errors
+  seen in the earlier run. Subsequent recorded confirmation/snapshot runs had
+  zero such errors. Packet delivery can still be lost between radio windows.
+- Original-main Control Links completed passes with zero capture errors after
+  fixing the DDC success contract. No known control transmitter was supplied.
+- Earlier listener runs observed ordinary Wi-Fi management frames and BLE
+  reports with no listener errors and stable heap after shutdown. These were
+  not confirmed aircraft Remote ID messages.
+- Calibrated battery ADC reported approximately 4.05-4.11 V with error zero on
+  USB. This is a measured node voltage, not meter calibration, proof of an
+  attached battery, charging-state detection or a state-of-charge percentage.
+- Actual framebuffers were captured and inspected for the main screens,
+  simplified Settings, translucent control feedback and Back-swipe preview.
+  The persistent strip does not cover controls.
+- USB-driven hardware navigation verified Settings shortcuts, Sound/Link Back
+  behavior, Home Sound, Back gestures and Spectrum band change. Gesture
+  directions/contact timing also passed host tests. The user confirmed that
+  light taps/Back feel better and liked the tap cursor before swipe addition.
+- Both software sound-test buttons ran without a driver error. No microphone
   measurement or user listening confirmation was available.
-- Known RF sources for analog PAL/NTSC, digital/control waveform matches and
-  actual aircraft Remote ID through the full physical receive path.
-- Wired UART link, which has never been physically connected.
 
-No sensitivity, calibrated RF power, detection range, field classification,
-continuous-video performance, or security certification is claimed. SD and
-wired composite output require hardware absent from this board.
+- Final device regression passed after the retry correction: saved-peer reconnect,
+  simplified Settings/Log/Sound/Link routes, Back gestures and Spectrum band
+  swiping, then three consecutive maximum-size wireless captures with valid
+  CRCs. Both endpoints ended paired=1, online=1, error=0. The S3 was left on Home.
+
+## Remaining physical checks
+
+- Thumb-swiping feel in both orientations, actual log paging with stored events,
+  acoustic pitch/volume, battery operation and voltage against a meter.
+- Known analog/video, digital/control and actual aircraft Remote ID sources
+  through the complete RF path. No field classification/range is established.
+- Wired UART, which has never been physically connected.
+
+SD/wallpaper/export and wired Composite output require hardware absent from
+this board and are not represented as working. The wireless grayscale preview
+has snapshot gaps and transport latency; no continuous-video or frame-rate
+parity with the original local RockBase receiver is claimed.

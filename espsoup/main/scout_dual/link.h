@@ -3,7 +3,7 @@
 #include "scout_dual.h"
 #include "link_wire.h"
 typedef struct {
-    bool ready,paired,online,candidate,confirm_pending;
+    bool ready,paired,online,candidate,confirm_pending,pairing;
     unsigned mode;
     uint8_t peer[6],candidate_mac[6];
     int error,rssi;

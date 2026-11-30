@@ -75,6 +75,7 @@ void app_main(void) {
     for (;;) {
         console_poll();
 #if CONFIG_IDF_TARGET_ESP32S3
+        scout_display_input();
         bool packet_radio=scout_display_packet_radio();
         bool finished=false;
         uint32_t before_remote=remote.sequence;
@@ -85,7 +86,7 @@ void app_main(void) {
 
         }
         if (finished) scout_display_history(&local, false);
-        if(!link_window)scout_display_tick();
+        if(!link_window && !scout_display_touch_pending())scout_display_tick();
         uint8_t incoming[256];
         int count = uart_read_bytes(UART_NUM_1, incoming, sizeof(incoming), 0);
         for (int i=0; i<count; i++) {
