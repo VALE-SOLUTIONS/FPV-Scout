@@ -2,6 +2,9 @@
 #pragma once
 #include "ui_state.h"
 #include "features.h"
+#include "link.h"
+#include "main_canvas.h"
+#include "geiger.h"
 #include <stdio.h>
 #define HISTORY 48
 static ui_state_t ui;
@@ -14,7 +17,7 @@ static bool save_fault;
 #define AMBER rgb(247,175,73)
 #define PANEL rgb(18,29,43)
 #define BG rgb(7,15,25)
-static const char *const ui_page_names[]={"Home","Spectrum","Dual band","Control links","Remote ID","Signal log","Settings","Signal detail"};
+static const char *const ui_page_names[]={"Main Menu","Spectrum","Dual band","Control links","Remote ID","Signal log","Settings","Signal detail","C5 link","Analog Video","Digital Video","Composite","Signal Calibration","Geiger sound"};
 static const char *const ui_kind_names[]={"RF activity","Likely ELRS","DJI-like timing","RID / Wi-Fi","RID / Bluetooth"};
 static const char *const ui_views[]={"TRACE","WATERFALL","BOTH"};
 static void button(int x,int y,int w,const char *text,bool active) {
@@ -69,18 +72,13 @@ static void peak_label(const scout_sweep_t *s,int y) {
     label(17,y+25,line,MUTED,0);
 }
 static void render_home(const scout_sweep_t *local) {
-    label(16,12,"FPV SCOUT",INK,2);label(17,39,"S3  /  2.4 GHz receiver",TEAL,0);
-    char line[48];int peak=scout_peak(local);
-    if(peak>=0)snprintf(line,sizeof(line),"Peak %u MHz   %d dBFS",scout_bin_mhz(local,(unsigned)peak),local->level[peak]);
-    else snprintf(line,sizeof(line),"Starting RF capture...");
-    label(17,65,line,MUTED,0);
-    static const char *const titles[3][2]={{"SPECTRUM","CONTROL"},{"REMOTE ID","DUAL BAND"},{"SIGNAL LOG","SETTINGS"}};
-    for(unsigned row=0;row<3;row++)for(unsigned col=0;col<2;col++) {
-        int x=12+112*col,y=92+48*row;box(x,y,104,42,PANEL);
-        rectangle(x+9,y+10,3,22,col?AMBER:TEAL);centered(x+58,y+14,titles[row][col],INK,0);
-    }
-    snprintf(line,sizeof(line),"%lu sweeps / %lu logged",(unsigned long)local->sequence,(unsigned long)ui.log.count);
-    label(18,248,line,MUTED,0);
+    (void)local;
+    const char *control=scout_features.elrs_hops>=2?"Likely ELRS":scout_features.dji_matches>=2?"DJI-like activity":"";
+    char remote[32]="";unsigned recent=0;
+    for(unsigned i=0;i<4;i++)if(scout_features.aircraft[i].seen)recent++;
+    if(recent)snprintf(remote,sizeof(remote),"%u recent %s",recent,recent==1?"report":"reports");
+    const char *const results[]={"","",control,remote};
+    scout_home_render("1.19.0",scout_link.online?"Sweeping control links":"Waiting for C5 receiver",results);
 }
 static void render_spectrum(const scout_sweep_t *s,bool control) {
     header(control?"CONTROL LINKS":"SPECTRUM",ui.held?"Plot held / receiver continues":"2400-2484 MHz / passive RX");
@@ -177,8 +175,45 @@ static void render_settings(void) {
         if(row==4)snprintf(line,sizeof(line),"Clear saved signal history");
         label(22,y+7,line,row==4?AMBER:INK,0);
     }
-    label(17,245,"RF levels are relative dBFS",MUTED,0);
-    label(17,261,"Pattern alerts are experimental",MUTED,0);
+    button(16,242,208,"C5 LINK SETTINGS",false);
+    button(16,280,208,"GEIGER SOUND",false);
+}
+static void device_text(int x,int y,const char *text,uint16_t color,cyd_font_t font) {
+    cyd_label(x,y,text,color,CYD_RGB(10,14,20),font);
+}
+static void device_header(const char *title,const char *subtitle) {
+    cyd_fill(0,0,WIDTH,HEIGHT,CYD_RGB(10,14,20));
+    scout_round(8,6,58,28,7,CYD_RGB(27,38,54));
+    scout_center(8,11,58,"Back",CYD_RGB(238,243,250),CYD_RGB(27,38,54));
+    device_text(78,8,title,CYD_RGB(238,243,250),CYD_FONT_TITLE);device_text(16,43,subtitle,CYD_RGB(145,161,182),CYD_FONT_SMALL);
+}
+static void device_button(int x,int y,int w,const char *text,bool active) {
+    uint16_t bg=active?CYD_RGB(17,48,44):CYD_RGB(27,38,54);
+    scout_round(x,y,w,32,8,bg);scout_center(x,y+7,w,text,active?CYD_RGB(64,218,190):CYD_RGB(238,243,250),bg);
+}
+static void render_audio(void) {
+    device_header("Geiger sound","Different pitch for each band");
+    scout_round(12,64,216,44,8,CYD_RGB(27,38,54));
+    cyd_label(22,68,"Signal clicks",CYD_RGB(145,161,182),CYD_RGB(27,38,54),CYD_FONT_SMALL);
+    cyd_label(22,85,scout_audio_enabled?"On":"Muted",CYD_RGB(64,218,190),CYD_RGB(27,38,54),CYD_FONT_UI);
+    device_button(16,124,208,"Test 2.4 GHz / low",false);device_button(16,174,208,"Test 5.8 GHz / high",false);
+    device_text(18,222,"2.4 GHz: 1200 Hz",CYD_RGB(145,161,182),CYD_FONT_UI);device_text(18,244,"5.8 GHz: 3200 Hz",CYD_RGB(145,161,182),CYD_FONT_UI);
+    device_text(18,274,"More contrast / faster clicks",CYD_RGB(64,218,190),CYD_FONT_SMALL);
+    if(scout_audio_error)device_text(18,296,"Audio unavailable",CYD_YELLOW,CYD_FONT_SMALL);
+}
+static void render_link(void) {
+    char line[64];device_header("C5 Link","Power both within 3 seconds");
+    scout_round(12,64,216,44,8,CYD_RGB(27,38,54));
+    cyd_label(22,68,"Pairing mode",CYD_RGB(145,161,182),CYD_RGB(27,38,54),CYD_FONT_SMALL);
+    cyd_label(22,85,scout_link.mode==LINK_AUTO?"Auto pair":"Confirm once",CYD_RGB(64,218,190),CYD_RGB(27,38,54),CYD_FONT_UI);
+    const char *state=scout_link.online?"Connected":scout_link.paired?"Saved / reconnecting":scout_link.candidate?"Nearby C5 found":"Waiting for C5";
+    device_text(18,119,state,CYD_RGB(238,243,250),CYD_FONT_UI);
+    const uint8_t *mac=scout_link.candidate?scout_link.candidate_mac:scout_link.peer;
+    snprintf(line,sizeof(line),"%02X:%02X:%02X:%02X:%02X:%02X",mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]);
+    device_text(18,144,line,CYD_RGB(145,161,182),CYD_FONT_SMALL);
+    device_button(16,174,208,scout_link.candidate?"Confirm this C5":"Open pairing window",scout_link.candidate);
+    device_button(16,218,208,"Forget paired C5",false);device_button(16,278,208,"Geiger sound",false);
+    if(scout_link.error){snprintf(line,sizeof(line),"Link error: %d",scout_link.error);device_text(18,258,line,CYD_YELLOW,CYD_FONT_SMALL);}
 }
 static void ui_render(const scout_sweep_t *local,bool remote_live,int64_t now) {
     rectangle(0,0,WIDTH,HEIGHT,BG);
@@ -190,12 +225,20 @@ static void ui_render(const scout_sweep_t *local,bool remote_live,int64_t now) {
     case UI_RID:render_remote(now);break;
     case UI_LOG:render_log();break;
     case UI_DETAIL:render_detail();break;
+    case UI_LINK:render_link();break;
+    case UI_AUDIO:render_audio();break;
     default:render_settings();break;
     }
     if(save_fault && ui.page!=UI_SETTINGS)label(170,12,"SAVE !",AMBER,0);
-    if(ui.confirm_clear) {
-        box(16,86,208,124,rgb(35,47,64));centered(120,103,"Clear signal history?",INK,1);
-        centered(120,132,"This removes saved entries",MUTED,0);
+    if(ui.confirm_forget && ui.page==UI_LINK) {
+        scout_round(16,86,208,124,9,CYD_RGB(35,47,64));
+        cyd_label(28,103,"Forget paired C5?",CYD_WHITE,CYD_RGB(35,47,64),CYD_FONT_UI);
+        cyd_label(28,132,"Both boards must pair again",CYD_GREY,CYD_RGB(35,47,64),CYD_FONT_SMALL);
+        device_button(25,164,88,"Cancel",false);device_button(127,164,88,"Forget",true);return;
+    }
+    if(ui.confirm_clear || ui.confirm_forget) {
+        box(16,86,208,124,rgb(35,47,64));centered(120,103,ui.confirm_forget?"Forget paired C5?":"Clear signal history?",INK,1);
+        centered(120,132,ui.confirm_forget?"Both boards must pair again":"This removes saved entries",MUTED,0);
         button(25,164,88,"CANCEL",false);button(127,164,88,"CLEAR",true);
     }
 }

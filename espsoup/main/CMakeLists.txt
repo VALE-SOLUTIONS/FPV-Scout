@@ -3,14 +3,14 @@ if(scout_dual)
     if(NOT IDF_TARGET STREQUAL "esp32s3" AND NOT IDF_TARGET STREQUAL "esp32c5")
         message(FATAL_ERROR "SCOUT_DUAL requires ESP32-S3 or ESP32-C5")
     endif()
-    set(dual_sources "scout_dual/app.c" "scout_dual/radio.c" "scout_dual/scan.c")
-    set(dual_deps esp_phy esp_wifi nvs_flash esp_timer esp_driver_uart esp-dsp)
+    set(dual_sources "scout_dual/app.c" "scout_dual/radio.c" "scout_dual/scan.c" "scout_dual/link.c")
+    set(dual_deps esp_phy esp_wifi nvs_flash esp_timer esp_driver_uart esp-dsp mbedtls)
     if(IDF_TARGET STREQUAL "esp32s3")
-        list(APPEND dual_sources "scout_dual/display.c" "scout_dual/features.c")
-        list(APPEND dual_deps esp_driver_spi esp_driver_i2c esp_driver_gpio esp_psram bt)
+        list(APPEND dual_sources "scout_dual/display.c" "scout_dual/features.c" "scout_dual/geiger.c" "scout_dual/battery.c" "families/c5_c6_c61/composite/bench.c" "families/c5_c6_c61/composite/cvbs.c" "families/c5_c6_c61/composite/patterns.c")
+        list(APPEND dual_deps esp_driver_spi esp_driver_i2c esp_driver_gpio esp_driver_ledc esp_psram esp_adc bt)
     endif()
     idf_component_register(SRCS ${dual_sources}
-        PRIV_INCLUDE_DIRS "scout_dual" "common" "../components/cyd_c5"
+        PRIV_INCLUDE_DIRS "scout_dual" "common" "../components/cyd_c5" "../components/cyd_c5/include" "families/c5_c6_c61"
         REQUIRES ${dual_deps})
     target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-unused-function)
     target_link_options(${COMPONENT_LIB} INTERFACE

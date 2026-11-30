@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later. Shared device/host pixel renderer. */
 #pragma once
 #include "cyd_font_smooth_data.h"
-#define WIDTH 240
-#define HEIGHT 280
+static int scout_canvas_w=240,scout_canvas_h=320;
+#define WIDTH scout_canvas_w
+#define HEIGHT scout_canvas_h
+#define SCOUT_CANVAS_PIXELS (240*320)
 static uint16_t *pixels;
 static uint16_t rgb(unsigned r,unsigned g,unsigned b) {
     unsigned c=((r>>3)<<11)|((g>>2)<<5)|(b>>3);return (uint16_t)((c>>8)|(c<<8));

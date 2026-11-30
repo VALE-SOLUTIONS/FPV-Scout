@@ -10,6 +10,9 @@ typedef struct {
 typedef struct {
     bool rid_active,ble_window,ble_available;
     int rid_error;
+    int8_t latest_ble_rssi,latest_wifi_rssi;
+    uint8_t latest_wifi_channel;
+    uint32_t ble_reports;
     uint32_t wifi_frames,ble_frames,rid_reports,control_passes,control_errors;
     unsigned rid_channel,elrs_hops,elrs_mhz,elrs_sf,elrs_score,dji_matches,dji_mhz,dji_score;
     int elrs_level,dji_level;

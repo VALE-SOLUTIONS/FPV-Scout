@@ -118,6 +118,8 @@ void scout_features_poll(int64_t now) {
             if(scout_features.aircraft[i].seen<scout_features.aircraft[slot].seen)slot=i;
         }
         scout_features.aircraft[slot].packet=packet;scout_features.aircraft[slot].seen=now;scout_features.rid_reports++;
+        if(packet.transport==3){scout_features.ble_reports++;scout_features.latest_ble_rssi=packet.rssi;}
+        else{scout_features.latest_wifi_rssi=packet.rssi;scout_features.latest_wifi_channel=packet.channel;}
         unsigned mhz=packet.transport==3?0:2407+packet.channel*5;
         scout_display_record(packet.transport==3?UI_RID_BLE:UI_RID_WIFI,mhz,packet.rssi,packet.id,now);
     }

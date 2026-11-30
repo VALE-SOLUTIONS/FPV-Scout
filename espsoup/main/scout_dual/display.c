@@ -3,6 +3,8 @@
 #include "scout_dual.h"
 #include "features.h"
 #include "draw.h"
+#include "battery.h"
+#include "viewport.h"
 #include "ui_render.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
@@ -17,39 +19,10 @@
 #include <stdio.h>
 
 #define ROWS 16
+static bool status_live,status_paused;
 static uint16_t *transfer;
 static spi_device_handle_t lcd;
 static i2c_master_dev_handle_t touch;
-static bool touching;
-static int64_t history_at[2],log_save_at,retry_at;
-
-static void checkpoint(int64_t now,bool force) {
-    bool preferences=ui.preferences_dirty,log=ui.log_dirty && (force || now>=log_save_at);
-    if((!preferences && !log) || (!force && now<retry_at))return;
-    nvs_handle_t h;esp_err_t error=nvs_open("scout_s3",NVS_READWRITE,&h);
-    if(error==ESP_OK) {
-        if(preferences)error=nvs_set_blob(h,"prefs_v1",&ui.preferences,sizeof(ui.preferences));
-        if(error==ESP_OK && log)error=nvs_set_blob(h,"events_v1",&ui.log,sizeof(ui.log));
-        if(error==ESP_OK)error=nvs_commit(h);
-        nvs_close(h);
-    }
-    save_fault=error!=ESP_OK;
-    if(save_fault) {retry_at=now+5000000;printf("SCOUT UI save error=%d\n",error);return;}
-    if(preferences)ui.preferences_dirty=false;
-    if(log) {ui.log_dirty=false;log_save_at=now+60000000;}
-}
-static void load_preferences(void) {
-    ui_init(&ui);nvs_handle_t h;
-    if(nvs_open("scout_s3",NVS_READONLY,&h)==ESP_OK) {
-        ui_preferences_t saved;size_t size=sizeof(saved);
-        if(nvs_get_blob(h,"prefs_v1",&saved,&size)==ESP_OK && size==sizeof(saved) && ui_preferences_valid(&saved))ui.preferences=saved;
-        ui_log_t log;size=sizeof(log);
-        if(nvs_get_blob(h,"events_v1",&log,&size)==ESP_OK && size==sizeof(log) && ui_log_valid(&log))ui.log=log;
-        nvs_close(h);
-    }
-    if(++ui.log.boot==0)ui.log.boot=1;
-    ui.log_dirty=true;ui.page=ui.preferences.startup;checkpoint(esp_timer_get_time(),true);
-}
 static void output(int pin,int level) {
     ESP_ERROR_CHECK(gpio_reset_pin(pin));ESP_ERROR_CHECK(gpio_set_direction(pin,GPIO_MODE_OUTPUT));
     ESP_ERROR_CHECK(gpio_set_level(pin,level));
@@ -59,20 +32,40 @@ static void command(uint8_t cmd,const uint8_t *data,unsigned size) {
     gpio_set_level(4,0);ESP_ERROR_CHECK(spi_device_polling_transmit(lcd,&t));gpio_set_level(4,1);
     if(size) {spi_transaction_t d={.length=8*size,.tx_buffer=data};ESP_ERROR_CHECK(spi_device_polling_transmit(lcd,&d));}
 }
+static uint16_t status_pixels[280*STATUS_HEIGHT];
+static void status_render(void) {
+    unsigned width=cyd_landscape()?280:240;char battery[24];int64_t now=esp_timer_get_time();
+    bool valid=scout_battery_valid(&scout_battery,now);
+    if(valid)snprintf(battery,sizeof(battery),"BAT %d.%02dV",scout_battery.millivolts/1000,(scout_battery.millivolts%1000)/10);
+    else snprintf(battery,sizeof(battery),"BAT --");
+    const char *link=status_live?"C5 connected":status_paused?"C5 paused":"C5 waiting";
+    for(unsigned y=0;y<STATUS_HEIGHT;y++) {
+        uint16_t *row=status_pixels+y*width;for(unsigned x=0;x<width;x++)row[x]=CYD_RGB(10,14,20);
+        cyd_label_overlay_row(row,0,y,width,8,2,battery,valid && scout_battery.millivolts<3400?CYD_RED:CYD_WHITE,CYD_FONT_SMALL);
+        cyd_label_overlay_row(row,0,y,width,width-8-cyd_label_width(link,CYD_FONT_SMALL),2,link,status_live?CYD_GREEN:status_paused?CYD_YELLOW:CYD_RED,CYD_FONT_SMALL);
+    }
+}
+static uint16_t physical_pixel(unsigned px,unsigned py) {
+    int x,y;bool landscape=cyd_landscape();
+    if(scout_viewport(landscape,px,py,&x,&y))return pixels[y*WIDTH+x];
+    return landscape?status_pixels[(STATUS_HEIGHT-1-px)*280+py]:status_pixels[py*240+px];
+}
 static void flush(void) {
+    status_render();
     uint8_t col[]={0,0,0,239},row[]={0,20,1,43};
     command(0x2a,col,sizeof(col));command(0x2b,row,sizeof(row));command(0x2c,NULL,0);
-    for(unsigned y=0;y<HEIGHT;y+=ROWS) {
-        unsigned rows=HEIGHT-y<ROWS?HEIGHT-y:ROWS;
-        memcpy(transfer,pixels+y*WIDTH,rows*WIDTH*2);
-        spi_transaction_t t={.length=rows*WIDTH*16,.tx_buffer=transfer};ESP_ERROR_CHECK(spi_device_polling_transmit(lcd,&t));
+    for(unsigned y=0;y<280;y+=ROWS) {
+        unsigned rows=280-y<ROWS?280-y:ROWS;
+        for(unsigned r=0;r<rows;r++)for(unsigned x=0;x<240;x++)transfer[r*240+x]=physical_pixel(x,y+r);
+        spi_transaction_t t={.length=rows*240*16,.tx_buffer=transfer};ESP_ERROR_CHECK(spi_device_polling_transmit(lcd,&t));
     }
 }
 static void clear_plot(void) {
     memset(history,SCOUT_MISSING,sizeof(history));memset(peaks,SCOUT_MISSING,sizeof(peaks));
 }
-void scout_display_init(void) {
-    load_preferences();
+static void board_init(void) {
+    ui_init(&ui);
+    nvs_handle_t orientation;if(nvs_open("cyd",NVS_READONLY,&orientation)==ESP_OK){uint8_t value=0;(void)nvs_get_u8(orientation,"landscape",&value);nvs_close(orientation);scout_canvas_w=value==1?320:240;scout_canvas_h=value==1?240:320;}
     output(41,1);output(15,0);output(4,1);output(8,0);
     vTaskDelay(pdMS_TO_TICKS(20));gpio_set_level(8,1);vTaskDelay(pdMS_TO_TICKS(120));
     spi_bus_config_t bus={.mosi_io_num=7,.miso_io_num=-1,.sclk_io_num=6,
@@ -93,46 +86,22 @@ void scout_display_init(void) {
     i2c_master_bus_handle_t i2c;ESP_ERROR_CHECK(i2c_new_master_bus(&config,&i2c));
     i2c_device_config_t dev={.dev_addr_length=I2C_ADDR_BIT_LEN_7,.device_address=0x15,.scl_speed_hz=400000};
     ESP_ERROR_CHECK(i2c_master_bus_add_device(i2c,&dev,&touch));
+    scout_audio_init();scout_battery_init();
 }
 void scout_display_history(const scout_sweep_t *s,bool remote) {
-    int64_t now=esp_timer_get_time();unsigned band=remote?1:0;
-    if(!remote)ui_observe(&ui,s,now);
-    if(ui.held)return;
-    shown[band]=*s;
-    for(unsigned i=0;i<SCOUT_BINS;i++)if(s->level[i]>peaks[band][i])peaks[band][i]=s->level[i];
-    if(now-history_at[band]<100000)return;
-    history_at[band]=now;memmove(history[band][1],history[band][0],(HISTORY-1)*SCOUT_BINS);
-    memcpy(history[band][0],s->level,SCOUT_BINS);
+    int peak=scout_peak(s),floor=ui_floor(s);
+    scout_audio_observe(remote?1:0,peak>=0 && floor!=SCOUT_MISSING?(unsigned)(s->level[peak]-floor):0,esp_timer_get_time());
 }
 static void tap(int x,int y) {
-    unsigned old_count=ui.log.count;
-    if(ui_tap(&ui,x,y)==UI_PAGE_COUNT)clear_plot();
+    unsigned action=ui_tap(&ui,x,y);
+    if(action==UI_CLEAR_PLOT)clear_plot();
+    else if(action==UI_PAIR_MODE)scout_link_set_mode(scout_link.mode==LINK_AUTO?LINK_CONFIRM:LINK_AUTO);
+    else if(action==UI_PAIR_CONFIRM){if(scout_link.candidate)scout_link_confirm();else scout_link_pair_window();}
+    else if(action==UI_PAIR_FORGET)scout_link_forget();
+    else if(action==UI_AUDIO_TOGGLE)scout_audio_enable(!scout_audio_enabled);
+    else if(action==UI_AUDIO_LOW)scout_audio_test(0);
+    else if(action==UI_AUDIO_HIGH)scout_audio_test(1);
     printf("SCOUT UI touch x=%d y=%d page=%u hold=%u\n",x,y,ui.page,ui.held);
-    checkpoint(esp_timer_get_time(),old_count && !ui.log.count);
 }
-void scout_display_update(const scout_sweep_t *local,const scout_sweep_t *remote,bool live) {
-    uint8_t reg=0x02,data[5];bool down=false;int x=0,y=0;
-    if(i2c_master_transmit_receive(touch,&reg,1,data,sizeof(data),15)==ESP_OK && (data[0]&15)==1) {
-        x=((data[1]&15)<<8)|data[2];y=((data[3]&15)<<8)|data[4];down=x<WIDTH && y<HEIGHT;
-    }
-    if(down && !touching)tap(x,y);
-    touching=down;
-    if(!ui.held) {shown[0]=*local;shown[1]=*remote;}
-    int64_t now=esp_timer_get_time();checkpoint(now,false);ui_render(local,live,now);flush();
-}
-unsigned scout_display_page(void) {return ui.page;}
-void scout_display_record(unsigned kind,unsigned mhz,int level,const char *id,int64_t now) {ui_record(&ui,kind,mhz,level,id,now);}
-void scout_display_command(const char *line) {
-    unsigned page;int x,y;char extra;
-    if(!strcmp(line,"UI REBOOT")) {checkpoint(esp_timer_get_time(),true);fflush(stdout);esp_restart();}
-    if(sscanf(line,"UI TAP %d %d %c",&x,&y,&extra)==2)tap(x,y);
-    else if(sscanf(line,"UI PAGE %u %c",&page,&extra)==1 && page<UI_PAGE_COUNT) {ui.page=page;ui.confirm_clear=false;}
-    else if(!strcmp(line,"UI SAVE"))checkpoint(esp_timer_get_time(),true);
-    else if(strcmp(line,"UI STATE")) {printf("SCOUT UI unknown command\n");return;}
-    printf("UI STATE page=%u hold=%u view=%u peaks=%u threshold=%u startup=%u log=%"PRIu32" saved=%u boot=%"PRIu32
-           " rid=%u ble=%u rid_window=%u rid_error=%d wifi_frames=%"PRIu32" ble_frames=%"PRIu32" control_passes=%"PRIu32" control_errors=%"PRIu32" free=%u\n",
-           ui.page,ui.held,ui.preferences.view,ui.preferences.peaks,ui.preferences.threshold,ui.preferences.startup,ui.log.count,!save_fault,ui.log.boot,
-           scout_features.rid_active,scout_features.ble_available,scout_features.ble_window,scout_features.rid_error,
-           scout_features.wifi_frames,scout_features.ble_frames,scout_features.control_passes,scout_features.control_errors,
-           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
-}
+
+#include "main_port.h"

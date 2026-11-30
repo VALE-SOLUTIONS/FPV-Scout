@@ -889,7 +889,7 @@ static void scout_draw_scan_plot(void) {
     else scout_spectrum_draw(SCOUT_SPEC_H, "Sweep");
     scout.scan_plot_dirty = false;
 }
-#ifdef SCOUT_RUST_CORE
+#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
 static bool scout_cal_analog_sync(unsigned mhz) {
     const unsigned saved_freq = frequency_mhz, saved_mode = rx_channel_mode;
     const int saved_filter = rx_analog_filter;
@@ -990,7 +990,7 @@ static void scout_spectrum_step(int64_t now) {
         }
     } else if (!err) {
         scout_spectrum_add(scout.spectrum_work,centre,spec_bins);
-#ifdef SCOUT_RUST_CORE
+#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
         scout_rf_probe(centre);
 #endif
     }
@@ -1553,19 +1553,10 @@ static void scout_draw_remote_id(int64_t now) {
     scout.dirty = false;
 }
 
+#include "scout_home_view.h"
 static void scout_draw_all(int64_t now) {
-    const bool landscape = cyd_landscape();
-    const int width = cyd_width(), height = cyd_height();
-    const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54), card = CYD_RGB(17,24,35);
-    const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182), teal = CYD_RGB(64,218,190);
-    const char *const names[] = {"Analog Video", "Digital Video", "Control Links", "Remote ID"};
     const char *const phases[] = {"Sweeping analog video", "Checking digital activity",
                                   "Sweeping control links", "Listening for Remote ID"};
-    const scout_bg_label_t heading[] = {
-        {16,9,"FPV Scout",white,CYD_FONT_TITLE},
-        {width-16-cyd_label_width(SCOUT_VERSION_LABEL,CYD_FONT_SMALL),14,SCOUT_VERSION_LABEL,muted,CYD_FONT_SMALL},
-        {16,35,phases[scout.all.phase],muted,CYD_FONT_SMALL},
-    };
     char analog[24] = "", digital[40] = "", remote[28] = "";
     const scout_rf_hit_t rf = scout.all.digital.shown;
     if (scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US) {
@@ -1584,30 +1575,9 @@ static void scout_draw_all(int64_t now) {
     const char *const results[] = {analog, digital,
         elrs && dji ? "ELRS and DJI-like activity" : elrs ? "Likely ELRS" : dji ? "DJI-like activity" : "",
         remote};
-    const bool buffered = cyd_frame_begin();
-    scout_background(0,height,bg,heading,sizeof(heading)/sizeof(heading[0]));
-    for (unsigned i = 0; i < sizeof(names)/sizeof(names[0]); ++i) {
-        const int y = SCOUT_ALL_ROW_Y + (int)i * SCOUT_ALL_ROW_PITCH(landscape);
-        const bool detected = results[i][0] != '\0';
-        const scout_bg_label_t labels[] = {
-            {28,y+2,names[i],white,CYD_FONT_UI},
-            {28,y+(landscape ? 17 : 23),detected ? results[i] : "No recent detection",detected ? teal : muted,CYD_FONT_SMALL},
-            {width-38,y+(landscape ? 7 : 13),">",white,CYD_FONT_UI},
-        };
-        scout_pill(16,y,width-32,SCOUT_ALL_ROW_H(landscape),card,labels,sizeof(labels)/sizeof(labels[0]));
-    }
-    const char *const tools[] = {"Spectrum", "Settings", "Signal Log", "Composite"};
-    const int w = width / 2 - 22, h = SCOUT_MENU_TOOL_H(landscape);
-    for (unsigned i = 0; i < sizeof(tools)/sizeof(tools[0]); ++i) {
-        const int x = i % 2 ? width / 2 + 6 : 16;
-        const int y = SCOUT_MENU_TOOL_Y(landscape) + (int)(i / 2) * SCOUT_MENU_TOOL_PITCH(landscape);
-        scout_round(x,y,w,h,6,button);
-        const int text_x = x + (w-cyd_label_width(tools[i],CYD_FONT_SMALL))/2;
-        cyd_label(text_x,y+(h-12)/2,tools[i],white,button,CYD_FONT_SMALL);
-    }
-    if (buffered) cyd_frame_end(0,0);
-    scout.last_draw = now;
-    scout.dirty = false;
+    scout_home_render(SCOUT_VERSION_LABEL,phases[scout.all.phase],results);
+    scout.last_draw=now;
+    scout.dirty=false;
 }
 
 static void scout_draw_control_card(int y, int height, const char *name, const char *status,
@@ -2335,7 +2305,7 @@ static void scout_spectrum_page_step(int64_t now) {
     if (scout.dirty || updated) scout_draw_spectrum_page(now);
 }
 
-#ifdef SCOUT_RUST_CORE
+#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
 static void scout_control_measure(scout_control_reading_t *signal, scout_rf_quality_t quality) {
     const uint64_t full_scale = 2u * 512u * 512u;
     const uint32_t power = quality.power ? quality.power : 1;
@@ -2423,7 +2393,7 @@ static void scout_control_step(int64_t now) {
     if (scout.page == SCOUT_CONTROL && now - scout.spectrum_tick >= 150000) {
         updated = scout_update_spectrum(now);
     }
-#ifdef SCOUT_RUST_CORE
+#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
     else scout_control_capture(now);
 #endif
     if (c->elrs_hops >= 2 && c->elrs_at == now) scout_log_record(SCOUT_LOG_ELRS, 0, c->elrs.dbfs, now);
@@ -2493,7 +2463,7 @@ static bool scout_cal_check_reference(int64_t now) {
         break;
     }
     case SCOUT_CAL_CONTROL: {
-#ifdef SCOUT_RUST_CORE
+#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
         scout_control_capture(now);
 #endif
         const scout_control_t *c = &scout.control;
@@ -2579,7 +2549,7 @@ static void scout_all_step(int64_t now) {
         break;
     case SCOUT_ALL_CONTROL:
         scout_control_step(now);
-#ifdef SCOUT_RUST_CORE
+#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
         if (scout.control.step) break;
 #endif
         scout_rid_start();

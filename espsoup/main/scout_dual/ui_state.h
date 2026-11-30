@@ -3,7 +3,8 @@
 #include "wire.h"
 #include <stdlib.h>
 
-enum { UI_HOME, UI_SPECTRUM, UI_DUAL, UI_CONTROL, UI_RID, UI_LOG, UI_SETTINGS, UI_DETAIL, UI_PAGE_COUNT };
+enum { UI_HOME, UI_SPECTRUM, UI_DUAL, UI_CONTROL, UI_RID, UI_LOG, UI_SETTINGS, UI_DETAIL, UI_LINK, UI_ANALOG, UI_DIGITAL, UI_COMPOSITE, UI_CALIBRATION, UI_AUDIO, UI_PAGE_COUNT };
+enum {UI_CLEAR_PLOT=UI_PAGE_COUNT,UI_PAIR_MODE,UI_PAIR_CONFIRM,UI_PAIR_WINDOW,UI_PAIR_FORGET,UI_AUDIO_TOGGLE,UI_AUDIO_LOW,UI_AUDIO_HIGH};
 enum { UI_RF, UI_ELRS, UI_DJI, UI_RID_WIFI, UI_RID_BLE };
 #define UI_LOG_SIZE 24
 typedef struct { uint8_t startup, view, peaks, threshold; } ui_preferences_t;
@@ -17,7 +18,7 @@ typedef struct {
 typedef struct { uint32_t version, boot, count; ui_entry_t entry[UI_LOG_SIZE]; } ui_log_t;
 typedef struct {
     unsigned page, log_page, selection;
-    bool held, confirm_clear, preferences_dirty, log_dirty;
+    bool held, confirm_clear,confirm_forget,preferences_dirty, log_dirty;
     ui_preferences_t preferences;
     ui_log_t log;
     unsigned candidate_mhz, candidate_hits;
@@ -84,7 +85,13 @@ static inline void ui_observe(ui_state_t *u,const scout_sweep_t *s,int64_t now) 
 /* All touch hitboxes are shared by the renderer and host tests. */
 static inline unsigned ui_tap(ui_state_t *u,int x,int y) {
     unsigned before=u->page;
-    if(x<8 || x>=232 || y<8 || y>=275) return before;
+    if(x<8 || x>=232 || y<8 || y>=315) return before;
+    if(u->confirm_forget) {
+        if(y>=164 && y<196 && ((x>=25 && x<113) || (x>=127 && x<215))) {
+            u->confirm_forget=false;if(x>=127)return UI_PAIR_FORGET;
+        }
+        return before;
+    }
     if(u->confirm_clear) {
         if(y>=164 && y<196 && ((x>=25 && x<113) || (x>=127 && x<215))) {
             if(x>=127) {u->log.count=0;u->log_dirty=true;u->log_page=0;}
@@ -92,17 +99,29 @@ static inline unsigned ui_tap(ui_state_t *u,int x,int y) {
         }
         return before;
     }
-    if(u->page!=UI_HOME && x<66 && y<46) {u->page=u->page==UI_DETAIL?UI_LOG:UI_HOME;return before;}
-    if(u->page==UI_HOME && y>=92 && y<236) {
-        unsigned row=(unsigned)(y-92)/48;
-        if((y-92)%48<42) {
-            static const unsigned pages[3][2]={{UI_SPECTRUM,UI_CONTROL},{UI_RID,UI_DUAL},{UI_LOG,UI_SETTINGS}};
-            if(x<116 || x>=124) u->page=pages[row][x>=124];
+    if(u->page!=UI_HOME && x<66 && y<46) {u->page=u->page==UI_DETAIL?UI_LOG:u->page==UI_AUDIO?UI_LINK:UI_HOME;return before;}
+    if(u->page==UI_HOME) {
+        if(x>=16 && x<224 && y>=55 && y<263 && (y-55)%52<46) {
+            static const unsigned pages[]={UI_ANALOG,UI_DIGITAL,UI_CONTROL,UI_RID};u->page=pages[(y-55)/52];
+        } else if(x>=16 && x<224 && y>=264 && y<316 && (y-264)%28<24) {
+            static const unsigned tools[2][2]={{UI_SPECTRUM,UI_SETTINGS},{UI_LOG,UI_COMPOSITE}};
+            if(x<114 || x>=126)u->page=tools[(y-264)/28][x>=126];
         }
     } else if((u->page==UI_SPECTRUM || u->page==UI_CONTROL || u->page==UI_DUAL) && y>=242) {
         if(x<80) u->held=!u->held;
         else if(x<158) {u->preferences.view=(u->preferences.view+1)%3;u->preferences_dirty=true;}
-        else return UI_PAGE_COUNT; /* clear visible history and peak hold */
+        else return UI_CLEAR_PLOT;
+    } else if(u->page==UI_LINK) {
+        if(y>=278){u->page=UI_AUDIO;return before;}
+        if(y>=64 && y<108)return UI_PAIR_MODE;
+        if(y>=174 && y<210)return UI_PAIR_CONFIRM;
+        if(y>=218 && y<254)u->confirm_forget=true;
+    } else if(u->page==UI_AUDIO) {
+        if(y>=64 && y<108)return UI_AUDIO_TOGGLE;
+        if(y>=124 && y<160)return UI_AUDIO_LOW;
+        if(y>=174 && y<210)return UI_AUDIO_HIGH;
+    } else if(u->page==UI_SETTINGS && y>=242) {
+        u->page=y>=278?UI_AUDIO:UI_LINK;
     } else if(u->page==UI_SETTINGS && y>=56 && y<236) {
         unsigned row=(unsigned)(y-56)/36;
         if(row==0) u->preferences.startup=(u->preferences.startup+1)%(UI_RID+1);

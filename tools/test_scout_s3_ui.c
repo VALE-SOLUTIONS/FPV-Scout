@@ -6,12 +6,15 @@
 #include "../espsoup/main/scout_dual/draw.h"
 #include "../espsoup/main/scout_dual/ui_render.h"
 feature_state_t scout_features;
-static uint16_t guarded[WIDTH*HEIGHT+2];
+scout_link_state_t scout_link;
+bool scout_audio_enabled=true;
+int scout_audio_error;
+static uint16_t guarded[SCOUT_CANVAS_PIXELS+2];
 static void image(const char *root,unsigned page) {
     if(!root)return;
     char path[512];snprintf(path,sizeof(path),"%s/page-%u.ppm",root,page);
-    FILE *f=fopen(path,"wb");assert(f);fprintf(f,"P6\n240 280\n255\n");
-    for(unsigned i=0;i<WIDTH*HEIGHT;i++) {
+    FILE *f=fopen(path,"wb");assert(f);fprintf(f,"P6\n%d %d\n255\n",WIDTH,HEIGHT);
+    for(unsigned i=0;i<(unsigned)(WIDTH*HEIGHT);i++) {
         unsigned c=pixels[i];c=(c>>8)|((c&255)<<8);
         unsigned char rgb8[]={((c>>11)&31)*255/31,((c>>5)&63)*255/63,(c&31)*255/31};
         assert(fwrite(rgb8,3,1,f)==1);
@@ -20,8 +23,8 @@ static void image(const char *root,unsigned page) {
 }
 int main(int argc,char **argv) {
     ui_init(&ui);assert(ui_preferences_valid(&ui.preferences) && ui_log_valid(&ui.log));
-    for(unsigned row=0;row<3;row++)for(unsigned col=0;col<2;col++) {
-        ui.page=UI_HOME;ui_tap(&ui,50+col*120,110+row*48);assert(ui.page!=UI_HOME && ui.page<UI_PAGE_COUNT);
+    for(unsigned row=0;row<4;row++) {
+        ui.page=UI_HOME;ui_tap(&ui,50,70+row*52);assert(ui.page!=UI_HOME && ui.page<UI_PAGE_COUNT);
         ui_tap(&ui,30,20);assert(ui.page==UI_HOME);
     }
     ui.page=UI_SPECTRUM;ui_tap(&ui,40,255);assert(ui.held);ui_tap(&ui,40,255);assert(!ui.held);

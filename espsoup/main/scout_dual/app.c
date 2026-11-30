@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "scout_dual.h"
+#include "link.h"
 #include "driver/uart.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -7,10 +8,12 @@
 #include "freertos/task.h"
 #include <inttypes.h>
 #include <stdio.h>
+#include "esp_system.h"
+#include "hal/usb_serial_jtag_ll.h"
 #if CONFIG_IDF_TARGET_ESP32S3
 #include "features.h"
 #include "ui_state.h"
-#include "hal/usb_serial_jtag_ll.h"
+#endif
 static void console_poll(void) {
     static char line[80];static unsigned used;static bool overflow;
     char byte;unsigned count=0;
@@ -18,17 +21,34 @@ static void console_poll(void) {
      * nonblocking VFS reader reports no available bytes without an RX driver. */
     while(count++<128 && usb_serial_jtag_ll_read_rxfifo((uint8_t *)&byte,1)==1) {
         if(byte=='\n' || byte=='\r') {
-            if(used && !overflow) {line[used]=0;scout_display_command(line);}
+            if(used && !overflow) {
+                line[used]=0;
+                if(!strcmp(line,"LINK REBOOT"))esp_restart();
+                else if(!strcmp(line,"LINK FORGET"))scout_link_forget();
+                else if(!strcmp(line,"LINK CONFIRM"))scout_link_confirm();
+                else if(!strcmp(line,"LINK MODE 0"))scout_link_set_mode(LINK_CONFIRM);
+                else if(!strcmp(line,"LINK MODE 1"))scout_link_set_mode(LINK_AUTO);
+                else if(!strcmp(line,"LINK HOLD 1"))scout_link_hold=true;
+                else if(!strcmp(line,"LINK HOLD 0"))scout_link_hold=false;
+                else if(!strcmp(line,"LINK STATE"))
+                    printf("LINK STATE ready=%u paired=%u online=%u candidate=%u mode=%u error=%d rx=%lu tx=%lu packets=%lu tx_ok=%lu tx_failed=%lu hold=%u\n",
+                           scout_link.ready,scout_link.paired,scout_link.online,scout_link.candidate,scout_link.mode,scout_link.error,
+                           (unsigned long)scout_link.received,(unsigned long)scout_link.sent,(unsigned long)scout_link.rx_packets,
+                           (unsigned long)scout_link.tx_ok,(unsigned long)scout_link.tx_failed,scout_link_hold);
+#if CONFIG_IDF_TARGET_ESP32S3
+                else scout_display_command(line);
+#endif
+            }
             used=0;overflow=false;
         } else if(used<sizeof(line)-1)line[used++]=byte;
         else overflow=true;
     }
 }
-#endif
 
 void app_main(void) {
     esp_log_level_set("*", ESP_LOG_WARN);
     scout_radio_init();
+    scout_link_init();
     uart_config_t uart = {.baud_rate=460800, .data_bits=UART_DATA_8_BITS,
         .parity=UART_PARITY_DISABLE, .stop_bits=UART_STOP_BITS_1,
         .flow_ctrl=UART_HW_FLOWCTRL_DISABLE, .source_clk=UART_SCLK_DEFAULT};
@@ -53,17 +73,19 @@ void app_main(void) {
 #endif
     int64_t report_at=0;
     for (;;) {
-#if CONFIG_IDF_TARGET_ESP32S3
         console_poll();
-        unsigned page=scout_display_page();
-        scout_features_mode(page);
+#if CONFIG_IDF_TARGET_ESP32S3
+        bool packet_radio=scout_display_packet_radio();
         bool finished=false;
-        if(page==UI_RID)scout_features_poll(esp_timer_get_time());
-        else {
+        uint32_t before_remote=remote.sequence;
+        bool link_window=scout_link_step(esp_timer_get_time(),&local,&remote,packet_radio);
+        if(remote.sequence!=before_remote){remote_at=esp_timer_get_time();scout_display_history(&remote,true);}
+        if(!packet_radio && !link_window) {
             finished=scout_scan_step(&local);
-            if(page==UI_CONTROL)scout_control_step(esp_timer_get_time());
+
         }
         if (finished) scout_display_history(&local, false);
+        if(!link_window)scout_display_tick();
         uint8_t incoming[256];
         int count = uart_read_bytes(UART_NUM_1, incoming, sizeof(incoming), 0);
         for (int i=0; i<count; i++) {
@@ -78,7 +100,8 @@ void app_main(void) {
             scout_display_update(&local, &remote, scout_remote_live(now, remote_at)); draw_at=now;
         }
 #else
-        bool finished=scout_scan_step(&local);
+        bool link_window=scout_link_step(esp_timer_get_time(),&local,NULL,false);
+        bool finished=!link_window && scout_scan_step(&local);
         if (finished) {
             uint8_t packet[SCOUT_WIRE_BYTES]; scout_encode(&local, packet);
             int sent=uart_write_bytes(UART_NUM_1, packet, sizeof(packet));
