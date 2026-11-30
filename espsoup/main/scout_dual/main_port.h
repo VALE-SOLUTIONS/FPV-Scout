@@ -188,8 +188,9 @@ static void touch_feedback_prepare(void) {
     shade_x=x-20;shade_y=y-16;shade_w=40;shade_h=32;shade_alpha=48;
     if(x<76 && y<44){shade_x=4;shade_y=4;shade_w=72;shade_h=36;}
     else if(device_page) {
-        const int rows[]={64,124,174,218,278};
-        for(unsigned i=0;i<5;i++){int height=i==0?44:32;if(y>=rows[i] && y<rows[i]+height){shade_x=12;shade_y=rows[i];shade_w=216;shade_h=height;break;}}
+        const int audio_rows[]={64,116,184,226,1000},link_rows[]={64,174,218,278,1000};
+        const int *rows=device_page==UI_AUDIO?audio_rows:link_rows;
+        for(unsigned i=0;i<4;i++){int height=i==0?44:device_page==UI_AUDIO && i==1?50:32;if(y>=rows[i] && y<rows[i]+height){shade_x=12;shade_y=rows[i];shade_w=216;shade_h=height;break;}}
     } else if(scout.page==SCOUT_MENU) {
         int pitch=SCOUT_ALL_ROW_PITCH(cyd_landscape()),tool_y=SCOUT_MENU_TOOL_Y(cyd_landscape()),tool_pitch=SCOUT_MENU_TOOL_PITCH(cyd_landscape());
         if(y>=SCOUT_ALL_ROW_Y && y<SCOUT_ALL_ROW_Y+4*pitch){shade_x=16;shade_y=SCOUT_ALL_ROW_Y+(y-SCOUT_ALL_ROW_Y)/pitch*pitch;shade_w=WIDTH-32;shade_h=SCOUT_ALL_ROW_H(cyd_landscape());}
@@ -294,7 +295,7 @@ void scout_display_command(const char *line) {
         if(error)fputs(error,stdout);
         else printf("SNAP OK count=%d us=%lu t0=%lld crc=%08lx\n",y,(unsigned long)elapsed,(long long)opt_last_t0,(unsigned long)scout_crc32((uint8_t *)DUMP_BUF,y*4));
     } else if(cyd_ui_command(line))return;
-    printf("UI STATE main=1 page=%u device=%u landscape=%u ready=%u rid=%u control_passes=%u control_errors=%u log=%u free=%u audio=%u audio_error=%d\n",
+    printf("UI STATE main=1 page=%u device=%u landscape=%u ready=%u rid=%u control_passes=%u control_errors=%u log=%u free=%u audio=%u audio_error=%d pack=%u\n",
         scout.page,device_page,cyd_landscape(),scout.up,scout_features.rid_active,scout.control.passes,scout.control.errors,(unsigned)scout_log.count,
-        (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),scout_audio_enabled,scout_audio_error);
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),scout_audio_enabled,scout_audio_error,scout_audio_pack);
 }

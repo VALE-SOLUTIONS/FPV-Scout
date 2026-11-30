@@ -4,7 +4,7 @@
 #include <stdlib.h>
 
 enum { UI_HOME, UI_SPECTRUM, UI_DUAL, UI_CONTROL, UI_RID, UI_LOG, UI_SETTINGS, UI_DETAIL, UI_LINK, UI_ANALOG, UI_DIGITAL, UI_COMPOSITE, UI_CALIBRATION, UI_AUDIO, UI_PAGE_COUNT };
-enum {UI_CLEAR_PLOT=UI_PAGE_COUNT,UI_PAIR_MODE,UI_PAIR_CONFIRM,UI_PAIR_WINDOW,UI_PAIR_FORGET,UI_AUDIO_TOGGLE,UI_AUDIO_LOW,UI_AUDIO_HIGH};
+enum {UI_CLEAR_PLOT=UI_PAGE_COUNT,UI_PAIR_MODE,UI_PAIR_CONFIRM,UI_PAIR_WINDOW,UI_PAIR_FORGET,UI_AUDIO_TOGGLE,UI_AUDIO_LOW,UI_AUDIO_HIGH,UI_AUDIO_PREV,UI_AUDIO_NEXT};
 enum { UI_RF, UI_ELRS, UI_DJI, UI_RID_WIFI, UI_RID_BLE };
 #define UI_LOG_SIZE 24
 typedef struct { uint8_t startup, view, peaks, threshold; } ui_preferences_t;
@@ -118,8 +118,9 @@ static inline unsigned ui_tap(ui_state_t *u,int x,int y) {
         if(y>=218 && y<254)u->confirm_forget=true;
     } else if(u->page==UI_AUDIO) {
         if(y>=64 && y<108)return UI_AUDIO_TOGGLE;
-        if(y>=124 && y<160)return UI_AUDIO_LOW;
-        if(y>=174 && y<210)return UI_AUDIO_HIGH;
+        if(y>=116 && y<166)return x<80?UI_AUDIO_PREV:UI_AUDIO_NEXT;
+        if(y>=184 && y<216)return UI_AUDIO_LOW;
+        if(y>=226 && y<258)return UI_AUDIO_HIGH;
     } else if(u->page==UI_SETTINGS && y>=242) {
         u->page=y>=278?UI_AUDIO:UI_LINK;
     } else if(u->page==UI_SETTINGS && y>=56 && y<236) {

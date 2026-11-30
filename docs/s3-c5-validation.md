@@ -38,7 +38,8 @@ sweeps and authenticated remote IQ snapshots over ESP-NOW.
 
 - Private full-flash backups were taken before recovery. They are excluded from
   source, firmware packages and GitHub uploads.
-- Both current firmware targets were flashed and esptool verified their hashes.
+- Both gesture/link firmware targets were flashed and esptool verified their hashes.
+  The newer sound-pack extension has a separate status below.
 - Independent S3 2.4 GHz and C5 5.8 GHz sweep counters advance, with zero raw
   capture errors in the recorded bench runs. This is not calibrated sensitivity.
 - Initial Auto pairing saved both peers and delivered 40 changing C5 sweeps.
@@ -92,3 +93,16 @@ SD/wallpaper/export and wired Composite output require hardware absent from
 this board and are not represented as working. The wireless grayscale preview
 has snapshot gaps and transport latency; no continuous-video or frame-rate
 parity with the original local RockBase receiver is claimed.
+
+## Sound-pack extension
+
+Classic, Cricket, Scritch, Warble and Ticking are synthesized buzzer voices.
+Host tests passed for distinct envelopes, separated low/high band ranges,
+per-pack fairness, mute and stale-data behavior, chooser hitboxes and renderer
+bounds. The S3 firmware compiled successfully. Selection/mute use NVS; the UI
+provides per-band previews that temporarily bypass mute.
+
+This sound-pack image has not yet been flashed or acoustically/reboot-tested:
+the original Waveshare USB identity is currently absent. The connected COM27
+and COM33 devices have different hardware IDs, so neither was overwritten.
+The prior gesture/link validation above remains evidence for its own revision.

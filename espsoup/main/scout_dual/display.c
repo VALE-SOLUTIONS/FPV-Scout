@@ -148,6 +148,8 @@ static void tap(int x,int y) {
     else if(action==UI_AUDIO_TOGGLE)scout_audio_enable(!scout_audio_enabled);
     else if(action==UI_AUDIO_LOW)scout_audio_test(0);
     else if(action==UI_AUDIO_HIGH)scout_audio_test(1);
+    else if(action==UI_AUDIO_NEXT)scout_audio_set_pack((scout_audio_pack+1)%GEIGER_PACK_COUNT);
+    else if(action==UI_AUDIO_PREV)scout_audio_set_pack((scout_audio_pack+GEIGER_PACK_COUNT-1)%GEIGER_PACK_COUNT);
     printf("SCOUT UI touch x=%d y=%d page=%u hold=%u\n",x,y,ui.page,ui.held);
 }
 

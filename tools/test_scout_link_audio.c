@@ -41,5 +41,20 @@ int main(void) {
     g.enabled=false;assert(geiger_step(&g,3100000)==0);
     g.test_until=4000000;g.test_band=1;g.next[1]=0;assert(geiger_step(&g,3200000)==GEIGER_HIGH_HZ);
     assert(geiger_step(&g,5000000)==0);
+    unsigned hashes[GEIGER_PACK_COUNT];
+    for(unsigned pack=0;pack<GEIGER_PACK_COUNT;pack++) {
+        unsigned hash=2166136261u;
+        for(unsigned age=0;age<50000;age+=2000) {
+            unsigned lo=geiger_voice(pack,0,age),hi=geiger_voice(pack,1,age);
+            assert((!lo && !hi) || (lo>=800 && lo<=1800 && hi>=2800 && hi<=3800));
+            hash=(hash^lo)*16777619u;
+        }
+        hashes[pack]=hash;for(unsigned before=0;before<pack;before++)assert(hashes[before]!=hash);
+        geiger_clock_t voice={.pack=pack,.seen={1,1},.strength={36,36},.enabled=true};low=high=0;
+        for(int64_t t=1000;t<1000000;t+=2000){unsigned hz=geiger_step(&voice,t);if(hz && hz<2000)low++;if(hz>2000)high++;}
+        assert(low && high && low<2*high && high<2*low);
+        assert(!geiger_step(&voice,3000000));voice.enabled=false;assert(!geiger_step(&voice,3100000));
+    }
+    assert(geiger_duration(GEIGER_PACK_COUNT)==6000);
     puts("Pair timing/protocol boundaries and Geiger pitch, fairness, rate, mute, stale-data and test-tone checks passed");
 }

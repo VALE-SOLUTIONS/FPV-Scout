@@ -196,10 +196,15 @@ static void render_audio(void) {
     scout_round(12,64,216,44,8,CYD_RGB(27,38,54));
     cyd_label(22,68,"Signal clicks",CYD_RGB(145,161,182),CYD_RGB(27,38,54),CYD_FONT_SMALL);
     cyd_label(22,85,scout_audio_enabled?"On":"Muted",CYD_RGB(64,218,190),CYD_RGB(27,38,54),CYD_FONT_UI);
-    device_button(16,124,208,"Test 2.4 GHz / low",false);device_button(16,174,208,"Test 5.8 GHz / high",false);
-    device_text(18,222,"2.4 GHz: 1200 Hz",CYD_RGB(145,161,182),CYD_FONT_UI);device_text(18,244,"5.8 GHz: 3200 Hz",CYD_RGB(145,161,182),CYD_FONT_UI);
-    device_text(18,274,"More contrast / faster clicks",CYD_RGB(64,218,190),CYD_FONT_SMALL);
-    if(scout_audio_error)device_text(18,296,"Audio unavailable",CYD_YELLOW,CYD_FONT_SMALL);
+    scout_round(12,116,216,50,8,CYD_RGB(27,38,54));
+    cyd_label(22,120,"Sound pack",CYD_RGB(145,161,182),CYD_RGB(27,38,54),CYD_FONT_SMALL);
+    scout_center(16,140,208,geiger_pack_names[scout_audio_pack],CYD_RGB(64,218,190),CYD_RGB(27,38,54));
+    cyd_label(25,140,"<",CYD_WHITE,CYD_RGB(27,38,54),CYD_FONT_UI);
+    cyd_label(205,140,">",CYD_WHITE,CYD_RGB(27,38,54),CYD_FONT_UI);
+    device_button(16,184,208,"Preview 2.4 GHz / low",false);device_button(16,226,208,"Preview 5.8 GHz / high",false);
+    device_text(18,270,geiger_pack_descriptions[scout_audio_pack],CYD_RGB(145,161,182),CYD_FONT_SMALL);
+    device_text(18,289,"More contrast / faster repeats",CYD_RGB(64,218,190),CYD_FONT_SMALL);
+    if(scout_audio_error)device_text(18,307,"Audio unavailable",CYD_YELLOW,CYD_FONT_SMALL);
 }
 static void render_link(void) {
     char line[64];device_header("C5 Link","Power both within 3 seconds");

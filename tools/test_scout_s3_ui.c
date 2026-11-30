@@ -8,6 +8,7 @@
 feature_state_t scout_features;
 scout_link_state_t scout_link;
 bool scout_audio_enabled=true;
+unsigned scout_audio_pack;
 int scout_audio_error;
 static uint16_t guarded[SCOUT_CANVAS_PIXELS+2];
 static void image(const char *root,unsigned page) {
@@ -27,6 +28,9 @@ int main(int argc,char **argv) {
         ui.page=UI_HOME;ui_tap(&ui,50,70+row*52);assert(ui.page!=UI_HOME && ui.page<UI_PAGE_COUNT);
         ui_tap(&ui,30,20);assert(ui.page==UI_HOME);
     }
+    ui.page=UI_AUDIO;
+    assert(ui_tap(&ui,40,140)==UI_AUDIO_PREV && ui_tap(&ui,180,140)==UI_AUDIO_NEXT);
+    assert(ui_tap(&ui,100,200)==UI_AUDIO_LOW && ui_tap(&ui,100,240)==UI_AUDIO_HIGH);
     ui.page=UI_SPECTRUM;ui_tap(&ui,40,255);assert(ui.held);ui_tap(&ui,40,255);assert(!ui.held);
     unsigned view=ui.preferences.view;ui_tap(&ui,110,255);assert(ui.preferences.view==(view+1)%3);
     ui.page=UI_SETTINGS;for(unsigned row=0;row<4;row++)ui_tap(&ui,80,70+row*36);
@@ -60,6 +64,10 @@ int main(int argc,char **argv) {
         ui.page=page;ui.confirm_clear=false;ui_render(&sweep,false,2000000);image(argc>1?argv[1]:NULL,page);
         assert(guarded[0]==0xabcd && guarded[WIDTH*HEIGHT+1]==0xabcd);
         ui.confirm_clear=true;ui_render(&sweep,true,2000000);
+        assert(guarded[0]==0xabcd && guarded[WIDTH*HEIGHT+1]==0xabcd);
+    }
+    for(unsigned pack=0;pack<GEIGER_PACK_COUNT;pack++) {
+        scout_audio_pack=pack;ui.page=UI_AUDIO;ui.confirm_clear=false;ui_render(&sweep,true,2000000);
         assert(guarded[0]==0xabcd && guarded[WIDTH*HEIGHT+1]==0xabcd);
     }
     for(unsigned view=0;view<3;view++) {

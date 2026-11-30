@@ -6,10 +6,12 @@ and C5 Mini. Read the [guide](../../docs/s3-c5.md) and
 
 - `s3/`: ESP32-S3, 16 MB flash / 8 MB octal PSRAM; original main UI/core,
   persistent battery/link status, 2.4 GHz scanning, Control Links, Remote ID,
-  Geiger clicks and pairing settings.
+  selectable Classic/Cricket/Scritch/Warble/Ticking voices and pairing settings.
 - `c5/`: ESP32-C5HF4 Mini, 4 MB flash / no PSRAM; 5.8 GHz sweeps and remote IQ.
 
-Both firmware targets were flashed and hash-verified. Initial Auto pairing,
+The gesture/link base was flashed and hash-verified. The latest S3 sound-pack
+extension is compiled/host-tested but awaits the original display USB connection
+to flash and verify previews/reboot persistence. Initial Auto pairing,
 Confirm-once pairing, saved-peer reconnect and wireless raw-IQ transfers have
 been exercised. The S3 UI includes release-based touch, Back/Spectrum/Log
 swipes, a translucent interaction wash and persistent voltage/link status.
