@@ -12,3 +12,7 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
 # Two app slots so the paired S3 can update this board (see docs/s3-c5.md).
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-scout-c5.csv"
+
+# Headless receiver: a USB console with no host reading it stalled the main loop (XIAO bench, 2026-12-01).
+# Its USB port still flashes through the ROM bootloader.
+CONFIG_ESP_CONSOLE_NONE=y
