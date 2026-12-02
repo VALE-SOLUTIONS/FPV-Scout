@@ -16,6 +16,7 @@
 bool scout_audio_enabled=true,scout_voice_enabled;
 unsigned scout_audio_pack=GEIGER_CLASSIC,scout_voice_played,scout_voice_dropped;
 int scout_audio_error;
+#define AUDIO_RATE 24000u
 static geiger_clock_t tones;
 static voice_policy_t policy;
 static portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
@@ -48,11 +49,11 @@ static void audio_task(void *arg) {
                 if(cursor>=end)cursor=NULL;
             } else {
                 if(!(i%32)) {
-                    portENTER_CRITICAL(&mux);hz=geiger_step(&tones,now+(int64_t)i*1000000/16000);portEXIT_CRITICAL(&mux);
+                    portENTER_CRITICAL(&mux);hz=geiger_step(&tones,now+(int64_t)i*1000000/AUDIO_RATE);portEXIT_CRITICAL(&mux);
                 }
                 phase+=hz;
-                if(phase>=16000)phase-=16000;
-                value=hz?(phase<8000?1400:-1400):0;
+                if(phase>=AUDIO_RATE)phase-=AUDIO_RATE;
+                value=hz?(phase<AUDIO_RATE/2?1400:-1400):0;
             }
             samples[i*2]=samples[i*2+1]=value;
         }
@@ -82,13 +83,13 @@ static esp_err_t initialize(void) {
     esp_err_t e=gpio_config(&amp);if(e)return e;(void)gpio_set_level(46,0);
     i2s_chan_config_t channel=I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0,I2S_ROLE_MASTER);
     if((e=i2s_new_channel(&channel,&tx,NULL)))return e;
-    i2s_std_config_t cfg={.clk_cfg=I2S_STD_CLK_DEFAULT_CONFIG(16000),
+    i2s_std_config_t cfg={.clk_cfg=I2S_STD_CLK_DEFAULT_CONFIG(AUDIO_RATE),
         .slot_cfg=I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,I2S_SLOT_MODE_STEREO),
         .gpio_cfg={.mclk=16,.bclk=41,.ws=45,.dout=40,.din=I2S_GPIO_UNUSED}};
     if((e=i2s_channel_init_std_mode(tx,&cfg)))return e;
     if((e=i2s_channel_enable(tx)))return e;
     es8311_handle_t codec=es8311_create(0,ES8311_ADDRESS_0);if(!codec)return ESP_ERR_NO_MEM;
-    const es8311_clock_config_t clock={.mclk_from_mclk_pin=true,.mclk_frequency=16000*256,.sample_frequency=16000};
+    const es8311_clock_config_t clock={.mclk_from_mclk_pin=true,.mclk_frequency=AUDIO_RATE*256,.sample_frequency=AUDIO_RATE};
     if((e=es8311_init(codec,&clock,ES8311_RESOLUTION_16,ES8311_RESOLUTION_16)))return e;
     if((e=es8311_voice_volume_set(codec,65,NULL)))return e;
     requests=xQueueCreate(1,sizeof(request_t));if(!requests)return ESP_ERR_NO_MEM;

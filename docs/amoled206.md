@@ -3,8 +3,8 @@
 Experimental FPVScout target: 410 x 502 CO5300 QSPI AMOLED, FT3168 touch,
 32 MB flash and 8 MB PSRAM. Reuses the S3 main UI, local 2.4 GHz receiver,
 optional C5 remote 5.8 GHz receiver, log, pairing and sound controls.
-The logical UI is scaled to the panel; touch uses the inverse mapping in
-portrait and landscape. A dedicated status strip keeps voltage and C5 state
+The logical UI is scaled inside a 24-pixel margin on every edge; touch uses
+the inverse inset mapping in portrait and landscape. Margin touches are ignored. A dedicated status strip keeps voltage and C5 state
 clear of page controls.
 
 ## Build
@@ -28,7 +28,9 @@ separate voice preference; `Test` explicitly plays a sample even with voice
 off. Default is Off. Signal clicks have their own existing mute/pack controls.
 Voice playback takes priority over signal clicks and runs in an I2S task.
 No microphone recording, network speech service or voice cloning is used.
-Samples are locally synthesized with Microsoft Zira at 16 kHz, mono, PCM16.
+Samples are locally synthesized with Kokoro `af_heart` at 24 kHz, mono, PCM16.
+The neural model runs on the PC during asset generation, not on the ESP32.
+Only the finished clips are embedded, so device playback stays offline.
 
 Callouts cover low battery (<=3.40 V), critical battery (<=3.25 V), a previously
 connected paired C5 missing for >=3 seconds, confirmed analog video, digital
@@ -82,11 +84,34 @@ passing host tests is not acoustic or RF classification validation.
 - The standalone S3 scans 2.4 GHz. 5.8 GHz requires the existing optional C5
   remote receiver; this board has not been paired with one in these checks.
 
-Regenerate PCM with `tools/make_betty_voice.ps1` on Windows with Microsoft Zira.
-The generated files are raw 16 kHz PCM16 mono, not WAV containers.
+Regenerate PCM with `tools/make_betty_voice.ps1` (Node.js/npm), or run
+`npm ci` and `node generate.mjs` in `tools/natural_voice`. The first run downloads
+the model into the ignored local cache. The generated files are raw 24 kHz
+PCM16 mono, not WAV containers. Library dependencies are locked.
 
 The board has a physical SD slot, but this initial port retains the common
 S3 build's disabled SD/export/wallpaper backend. No SD-card functionality,
 continuous video performance or real-transmitter identification is claimed.
 Shared S3 UI/render and touch-filter host regressions also passed. A USB-injected
 Back tap returned from Audio to Home, where the display was left.
+
+
+### Natural voice and clipped-edge update
+
+The original desktop voice samples were replaced with Kokoro-82M-v1.0-ONNX
+q8, voice `af_heart`, using kokoro-js 1.2.1. The model runs locally on the build
+PC and its weights are not part of the firmware or source package. Sources:
+https://github.com/hexgrad/kokoro/tree/main/kokoro.js
+https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX
+https://huggingface.co/hexgrad/Kokoro-82M
+
+The generated sample manifest records text, sample count and normalization.
+Every embedded clip was checked against the PCM file and the app remains
+within the 3 MB partition. The output codec and tone generator now use a
+matching 24 kHz rate. Model/runtime caches and preview WAVs are git-excluded.
+
+Following the operator's report of clipped edges, the whole UI now sits inside
+24-pixel outer margins rather than only moving the top status labels. Both
+orientations map touch back into this safe rectangle; the margin is blank
+and ignores touch. Exhaustive viewport tests include all physical pixels,
+margin rejection and logical corner coverage.

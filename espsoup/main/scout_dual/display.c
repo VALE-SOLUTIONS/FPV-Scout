@@ -75,7 +75,7 @@ static void command(uint8_t cmd,const uint8_t *data,unsigned size) {
 static uint16_t status_pixels[PANEL_H*STATUS_HEIGHT];
 static void status_render(void) {
     touch_feedback_prepare();
-    unsigned width=cyd_landscape()?PANEL_H:PANEL_W;char battery[24];int64_t now=esp_timer_get_time();
+    unsigned width=cyd_landscape()?VIEW_H:VIEW_W;char battery[24];int64_t now=esp_timer_get_time();
     bool valid=scout_battery_valid(&scout_battery,now);
     if(valid)snprintf(battery,sizeof(battery),"BAT %d.%02dV",scout_battery.millivolts/1000,(scout_battery.millivolts%1000)/10);
     else snprintf(battery,sizeof(battery),"BAT --");
@@ -104,7 +104,9 @@ static uint16_t physical_pixel(unsigned px,unsigned py) {
             color=scout_touch_tint(color,CYD_RGB(64,218,190),shade_alpha);
         return color;
     }
-    return landscape?status_pixels[(STATUS_HEIGHT-1-px)*PANEL_H+py]:status_pixels[py*PANEL_W+px];
+    if(!scout_panel_inside(px,py))return CYD_BLACK;
+    px-=PANEL_PADDING;py-=PANEL_PADDING;
+    return landscape?status_pixels[(STATUS_HEIGHT-1-px)*VIEW_H+py]:status_pixels[py*VIEW_W+px];
 }
 static void flush(void) {
     status_render();

@@ -1,0 +1,56 @@
+{
+  "engine": "Kokoro-82M-v1.0-ONNX",
+  "voice": "af_heart",
+  "sample_rate": 24000,
+  "format": "PCM16LE mono",
+  "clips": {
+    "test": {
+      "text": "Warning. Voice alert test.",
+      "samples": 56400,
+      "peak": 0.5157842636108398,
+      "gain": 1.25
+    },
+    "low": {
+      "text": "Warning. Battery low.",
+      "samples": 48000,
+      "peak": 0.4854070246219635,
+      "gain": 1.25
+    },
+    "critical": {
+      "text": "Warning. Battery critical.",
+      "samples": 54600,
+      "peak": 0.3938834071159363,
+      "gain": 1.25
+    },
+    "link": {
+      "text": "Warning. C five link lost.",
+      "samples": 59400,
+      "peak": 0.5158516764640808,
+      "gain": 1.25
+    },
+    "analog": {
+      "text": "Analog video signal detected.",
+      "samples": 62400,
+      "peak": 0.38901957869529724,
+      "gain": 1.25
+    },
+    "digital": {
+      "text": "Digital radio activity.",
+      "samples": 54000,
+      "peak": 0.5711487531661987,
+      "gain": 1.25
+    },
+    "control": {
+      "text": "Control link activity.",
+      "samples": 49200,
+      "peak": 0.4584656059741974,
+      "gain": 1.25
+    },
+    "remote": {
+      "text": "Remote identification received.",
+      "samples": 64800,
+      "peak": 0.6290304660797119,
+      "gain": 1.25
+    }
+  }
+}

@@ -9,13 +9,19 @@ int main(void) {
     for(int landscape=0;landscape<2;landscape++) {
         for(int py=0;py<PANEL_H;py++)for(int px=0;px<PANEL_W;px++) {
             bool in=scout_viewport(landscape,px,py,&x,&y);
-            assert(in==(landscape?px>=STATUS_HEIGHT:py>=STATUS_HEIGHT));
+            assert(in==(scout_panel_inside(px,py) && (landscape?
+                px>=PANEL_PADDING+STATUS_HEIGHT:py>=PANEL_PADDING+STATUS_HEIGHT)));
             if(in){assert(x>=0 && x<(landscape?320:240));assert(y>=0 && y<(landscape?240:320));}
         }
     }
     assert(!scout_viewport(false,-1,100,&x,&y));
     assert(!scout_viewport(false,410,100,&x,&y));
     assert(!scout_viewport(false,100,502,&x,&y));
+    assert(!scout_viewport(false,10,100,&x,&y));
+    assert(!scout_viewport(false,400,100,&x,&y));
+    assert(!scout_viewport(false,100,490,&x,&y));
+    assert(scout_viewport(false,PANEL_PADDING,PANEL_PADDING+STATUS_HEIGHT,&x,&y) && x==0 && y==0);
+    assert(scout_viewport(false,PANEL_W-PANEL_PADDING-1,PANEL_H-PANEL_PADDING-1,&x,&y) && x==239 && y==319);
     voice_policy_t p={0};
     assert(voice_policy_step(&p,100,0,false,false,false,false,false,false,false)==VOICE_COUNT);
     assert(voice_policy_step(&p,200,3200,true,false,false,true,true,true,true)==VOICE_CRITICAL);
