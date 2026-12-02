@@ -114,6 +114,15 @@ static struct {
     int16_t *bins;
     fpv_scan_t scan;
 } scout;
+/* The menu was just opened: its first draw must clear the whole screen. Later sweep
+ * updates rewrite each row once instead, so panels without a frame buffer don't flash. */
+static bool scout_menu_stale = true;
+/* Indicator: Settings LED / Sound (NVS "cyd" led, sound), and the analog rate the scan page measures. */
+#ifndef CONFIG_CYD_C5_SOUND_DEFAULT
+#define CONFIG_CYD_C5_SOUND_DEFAULT 0   /* Kconfig leaves a disabled bool undefined */
+#endif
+static bool scout_led_on = true, scout_sound_on = CONFIG_CYD_C5_SOUND_DEFAULT;
+static unsigned scout_led_analog_hz;
 
 static scout_channel_t scout_current_channel(void) {
     if (scout.manual_mhz) return (scout_channel_t){"Custom", scout.manual_mhz};
@@ -205,7 +214,7 @@ static int32_t scout_measure_signal(void) {
 }
 
 static void scout_clear_signal(void) {
-    cyd_indicator_rate(0);
+    scout_led_analog_hz = 0;
     scout_video_reset();
     scout.video_live = false;
     scout.next_check = 0;
@@ -230,7 +239,7 @@ static void scout_start_auto(bool skip_current) {
 }
 
 static void scout_start_recheck(int64_t now) {
-    cyd_indicator_rate(0);
+    scout_led_analog_hz = 0;
     scout.rechecking = true;
     scout.recheck_channel = scout.channel;
     scout.channel = 0;
@@ -364,6 +373,7 @@ static void scout_open_page(unsigned page) {
         scout_rid_start();
     }
     if (page == SCOUT_MENU) {
+        scout_menu_stale = true;
         scout.all = (scout_all_t){0};
         scout.rid_log_seen[0] = scout.rid_log_seen[1] = 0;
         scout_start_auto(false);
@@ -392,6 +402,36 @@ static void scout_toggle_rescan(void) {
     } else {
         printf("SCOUT auto rescan save failed: %d\n", (int)err);
     }
+}
+
+static void scout_load_indicator(void) {
+    nvs_handle_t nvs;
+    uint8_t led = 1, sound = CONFIG_CYD_C5_SOUND_DEFAULT;
+    if (nvs_open("cyd", NVS_READONLY, &nvs) == ESP_OK) {
+        if (nvs_get_u8(nvs, "led", &led) != ESP_OK) led = 1;
+        if (nvs_get_u8(nvs, "sound", &sound) != ESP_OK) sound = CONFIG_CYD_C5_SOUND_DEFAULT;
+        nvs_close(nvs);
+    }
+    scout_led_on = led != 0;
+    scout_sound_on = sound != 0;
+    cyd_indicator_enable(scout_led_on, scout_sound_on);
+}
+/* Settings: flips the LED (sound: false) or Sound (sound: true) setting, saves it, and on
+ * switching it on plays the colour test so the result is visible / audible at once. */
+static void scout_toggle_indicator(bool sound) {
+    bool *setting = sound ? &scout_sound_on : &scout_led_on;
+    nvs_handle_t nvs;
+    esp_err_t err = nvs_open("cyd", NVS_READWRITE, &nvs);
+    if (err == ESP_OK) {
+        err = nvs_set_u8(nvs, sound ? "sound" : "led", !*setting);
+        if (err == ESP_OK) err = nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+    if (err != ESP_OK) { printf("SCOUT %s save failed: %d\n", sound ? "sound" : "LED", (int)err); return; }
+    *setting = !*setting;
+    cyd_indicator_enable(scout_led_on, scout_sound_on);
+    if (*setting) cyd_indicator_test();
+    scout.dirty = true;
 }
 static void scout_load_start_page(void) {
     nvs_handle_t nvs;
@@ -439,6 +479,20 @@ static void scout_open_video_result(bool digital) {
     }
 }
 
+#define SCOUT_FLIP_W 64   /* Settings: the Flip button beside Portrait / Landscape */
+static void scout_apply_orientation(bool landscape, bool flipped) {
+    cyd_set_orientation(landscape, flipped);
+    cyd_touch_calibrate(false);   /* asks for touch calibration if this orientation has none */
+    scout_menu_stale = true;
+    scout_open_page(scout.page);  /* rebuild the page for the new size */
+    scout.dirty = true;
+}
+/* No-touch boards (one button): Portrait -> Landscape -> Portrait flipped -> Landscape flipped. */
+static void scout_next_orientation(void) {
+    const unsigned next = ((cyd_landscape() ? 1u : 0u) + (cyd_flipped() ? 2u : 0u) + 1) % 4;
+    scout_apply_orientation(next & 1, next & 2);
+}
+
 static void scout_navigation_action(int action) {
     switch(action) {
     case SCOUT_NAV_MENU: scout_open_page(SCOUT_MENU); break;
@@ -470,11 +524,7 @@ static void scout_navigation_action(int action) {
         cyd_wallpaper_next_mode();
         scout.dirty = true;
         break;
-    case SCOUT_NAV_ORIENTATION:
-        cyd_set_landscape(!cyd_landscape());
-        cyd_touch_calibrate(false);
-        scout.dirty = true;
-        break;
+    case SCOUT_NAV_ORIENTATION: scout_next_orientation(); break;
     case SCOUT_NAV_LEFT:
         if (scout.page == SCOUT_BENCH) {
             if (!scout_bench.running) break;
@@ -566,6 +616,22 @@ static void scout_tuner_input(int x, int y) {
     scout.dirty = true;
 }
 
+/* Signal Log bottom buttons: left = Save to SD / Cancel, right = Clear / Clear log (confirmed). */
+static void scout_log_button(bool right) {
+    if (!right) {
+        if (scout.log_clear_confirm) scout.log_clear_confirm = false;
+        else if (scout_log.count) {
+            scout_log_save_to_sd(scout.log_status,sizeof(scout.log_status));
+            if (!scout_log.count) scout.log_page = 0;
+        }
+    } else if (scout.log_clear_confirm) {
+        scout.log_clear_confirm = false;
+        bool cleared = scout_log_clear();
+        if (cleared) scout.log_page = 0;
+        snprintf(scout.log_status,sizeof(scout.log_status),"%s",cleared ? "Log cleared" : "Clear failed. Log kept.");
+    } else if (scout_log.count) scout.log_clear_confirm = true;
+}
+
 static void scout_log_input(int x, int y) {
     const int width = cyd_width(), height = cyd_height();
     const int action = scout_navigation(SCOUT_SIGNAL_LOG,x,y,cyd_landscape());
@@ -575,20 +641,8 @@ static void scout_log_input(int x, int y) {
             scout.log_clear_confirm = false;
         } else scout_open_page(SCOUT_MENU);
     } else if (scout.log_selection >= 0) return;
-    else if (action == SCOUT_NAV_LEFT) {
-        if (scout.log_clear_confirm) scout.log_clear_confirm = false;
-        else if (scout_log.count) {
-            scout_log_save_to_sd(scout.log_status,sizeof(scout.log_status));
-            if (!scout_log.count) scout.log_page = 0;
-        }
-    } else if (action == SCOUT_NAV_RIGHT) {
-        if (scout.log_clear_confirm) {
-            scout.log_clear_confirm = false;
-            bool cleared = scout_log_clear();
-            if (cleared) scout.log_page = 0;
-            snprintf(scout.log_status,sizeof(scout.log_status),"%s",cleared ? "Log cleared" : "Clear failed. Log kept.");
-        } else if (scout_log.count) scout.log_clear_confirm = true;
-    } else if (!scout.log_clear_confirm && y >= 36 && y < 62) {
+    else if (action == SCOUT_NAV_LEFT || action == SCOUT_NAV_RIGHT) scout_log_button(action == SCOUT_NAV_RIGHT);
+    else if (!scout.log_clear_confirm && y >= 36 && y < 62) {
         if (x >= 12 && x < 82 && scout.log_page) scout.log_page--;
         if (x >= width - 82 && x < width - 12 &&
             (scout.log_page + 1) * SCOUT_LOG_ROWS(height) < scout_log.count) scout.log_page++;
@@ -722,6 +776,135 @@ static void scout_cal_input(int x, int y) {
     }
 }
 
+#if CYD_PIN_TP_IRQ < 0
+/* Boards without a touch panel: BOOT alone navigates. A short press opens the next page of
+ * this cycle; a hold released after 0.7 s presses the page's left button, a 2 s hold its
+ * right button. Settings, calibration and the composite bench need many touch targets and
+ * stay out of the cycle. */
+#define SCOUT_BOOT_HOLD_US 700000LL
+#define SCOUT_BOOT_LONG_US 2000000LL
+#define SCOUT_BOOT_DEBOUNCE_US 30000LL
+static const struct { uint8_t page, action; } scout_boot_cycle[] = {
+    {SCOUT_MENU, SCOUT_NAV_MENU}, {SCOUT_SCAN_PAGE, SCOUT_NAV_SCAN}, {SCOUT_CONTROL, SCOUT_NAV_CONTROL},
+    {SCOUT_REMOTE_ID, SCOUT_NAV_REMOTE_ID}, {SCOUT_SPECTRUM, SCOUT_NAV_SPECTRUM},
+    {SCOUT_SIGNAL_LOG, SCOUT_NAV_SIGNAL_LOG},
+};
+#define SCOUT_BOOT_CYCLE_COUNT (sizeof(scout_boot_cycle) / sizeof(scout_boot_cycle[0]))
+
+/* forward: next page of the cycle, otherwise the previous one. */
+static void scout_cycle_page(bool forward) {
+    if (scout.video_full) { scout_toggle_fullscreen(); return; }
+    unsigned next = 0;   /* a page outside the cycle returns to the menu */
+    for (unsigned i = 0; i < SCOUT_BOOT_CYCLE_COUNT; ++i)
+        if (scout_boot_cycle[i].page == scout.page)
+            next = (i + (forward ? 1 : SCOUT_BOOT_CYCLE_COUNT - 1)) % SCOUT_BOOT_CYCLE_COUNT;
+    scout_navigation_action(scout_boot_cycle[next].action);
+}
+static void scout_boot_next(void) { scout_cycle_page(true); }
+
+/* The page's bottom buttons: left (hold) or right (long hold). The menu has none: a hold opens
+ * the analog result, a long hold turns the screen (no Settings page without touch). */
+static void scout_boot_action(bool right) {
+    switch (scout.page) {
+    case SCOUT_MENU:
+        if (right) scout_next_orientation();
+        else scout_navigation_action(SCOUT_NAV_HOME_ANALOG);
+        break;
+    case SCOUT_SIGNAL_LOG:
+        if (scout.log_selection < 0) { scout_log_button(right); scout.dirty = true; }
+        break;
+    case SCOUT_SCAN_PAGE:
+    case SCOUT_SPECTRUM: scout_navigation_action(right ? SCOUT_NAV_RIGHT : SCOUT_NAV_LEFT); break;
+    default: break;
+    }
+}
+
+#if CONFIG_CYD_C5_ENCODER
+/* Rotary wheel on the pulse counter: the hardware decodes the quadrature, so turns made
+ * while a radio capture blocks this task are still counted. */
+#include "driver/pulse_cnt.h"
+#define SCOUT_WHEEL_LIMIT 1000
+static pcnt_unit_handle_t scout_wheel;
+static int scout_wheel_seen;   /* count already turned into steps */
+static int64_t scout_wheel_sw_at;
+static bool scout_wheel_sw_down;
+
+static void scout_wheel_init(void) {
+    const pcnt_unit_config_t unit = {.low_limit = -SCOUT_WHEEL_LIMIT, .high_limit = SCOUT_WHEEL_LIMIT,
+                                     .flags.accum_count = 1};
+    const pcnt_chan_config_t ca = {.edge_gpio_num = CONFIG_CYD_C5_ENCODER_A, .level_gpio_num = CONFIG_CYD_C5_ENCODER_B};
+    const pcnt_chan_config_t cb = {.edge_gpio_num = CONFIG_CYD_C5_ENCODER_B, .level_gpio_num = CONFIG_CYD_C5_ENCODER_A};
+    const pcnt_glitch_filter_config_t filter = {.max_glitch_ns = 1000};
+    pcnt_channel_handle_t a, b;
+    if (pcnt_new_unit(&unit, &scout_wheel) != ESP_OK) { scout_wheel = NULL; goto failed; }
+    /* Full quadrature (4 edges per cycle); the limit watch points let the count accumulate past them. */
+    if (pcnt_unit_set_glitch_filter(scout_wheel, &filter) ||
+        pcnt_new_channel(scout_wheel, &ca, &a) || pcnt_new_channel(scout_wheel, &cb, &b) ||
+        pcnt_channel_set_edge_action(a, PCNT_CHANNEL_EDGE_ACTION_DECREASE, PCNT_CHANNEL_EDGE_ACTION_INCREASE) ||
+        pcnt_channel_set_level_action(a, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE) ||
+        pcnt_channel_set_edge_action(b, PCNT_CHANNEL_EDGE_ACTION_INCREASE, PCNT_CHANNEL_EDGE_ACTION_DECREASE) ||
+        pcnt_channel_set_level_action(b, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE) ||
+        pcnt_unit_add_watch_point(scout_wheel, -SCOUT_WHEEL_LIMIT) ||
+        pcnt_unit_add_watch_point(scout_wheel, SCOUT_WHEEL_LIMIT) ||
+        pcnt_unit_enable(scout_wheel) || pcnt_unit_clear_count(scout_wheel) || pcnt_unit_start(scout_wheel)) {
+        scout_wheel = NULL;
+        goto failed;
+    }
+    /* A bare EC11 switches to GND; KY-040 modules have their own pull-ups as well. */
+    gpio_pullup_en(CONFIG_CYD_C5_ENCODER_A);
+    gpio_pullup_en(CONFIG_CYD_C5_ENCODER_B);
+    gpio_reset_pin(CONFIG_CYD_C5_ENCODER_SW);
+    gpio_set_direction(CONFIG_CYD_C5_ENCODER_SW, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(CONFIG_CYD_C5_ENCODER_SW, GPIO_PULLUP_ONLY);
+    return;
+failed:
+    printf("SCOUT wheel init failed\n");
+}
+
+/* Whole clicks turned since the last call; positive = clockwise (A leads B). */
+static int scout_wheel_steps(void) {
+    int count;
+    if (!scout_wheel || pcnt_unit_get_count(scout_wheel, &count) != ESP_OK) return 0;
+    const int steps = (count - scout_wheel_seen) / CONFIG_CYD_C5_ENCODER_COUNTS;
+    scout_wheel_seen += steps * CONFIG_CYD_C5_ENCODER_COUNTS;   /* keep a partial click */
+    return steps;
+}
+
+static void scout_wheel_turn(bool forward) {
+    if (scout.page == SCOUT_SIGNAL_LOG && scout.log_selection < 0 && !scout.log_clear_confirm) {
+        /* Scroll the entries, as the Newer / Older buttons do. */
+        const unsigned rows = SCOUT_LOG_ROWS(cyd_height());
+        if (forward && (scout.log_page + 1) * rows < scout_log.count) scout.log_page++;
+        else if (!forward && scout.log_page) scout.log_page--;
+        else return;
+        scout.dirty = true;
+        return;
+    }
+    scout_cycle_page(forward);
+}
+
+static void scout_wheel_press(void) {
+    if (scout.page != SCOUT_SIGNAL_LOG) { scout_boot_action(false); return; }
+    /* Signal Log: back out of a detail or a clear prompt first, then to the menu (its Menu button). */
+    if (scout.log_selection >= 0 || scout.log_clear_confirm) {
+        scout.log_selection = -1;
+        scout.log_clear_confirm = false;
+        scout.dirty = true;
+    } else scout_open_page(SCOUT_MENU);
+}
+
+static void scout_wheel_input(int64_t now) {
+    for (int steps = scout_wheel_steps(); steps; steps += steps > 0 ? -1 : 1) scout_wheel_turn(steps > 0);
+    const bool down = gpio_get_level(CONFIG_CYD_C5_ENCODER_SW) == 0;
+    if (down != scout_wheel_sw_down && now - scout_wheel_sw_at >= SCOUT_BOOT_DEBOUNCE_US) {
+        scout_wheel_sw_at = now;
+        scout_wheel_sw_down = down;
+        if (down) scout_wheel_press();
+    }
+}
+#endif
+#endif
+
 static void scout_input(void) {
     int x, y;
     bool down = cyd_touch(&x, &y);
@@ -739,13 +922,39 @@ static void scout_input(void) {
         const int action = single && x >= 12 && x < cyd_width() - 12 &&
                            y >= SCOUT_BUTTON_Y && y < SCOUT_BUTTON_Y + SCOUT_BUTTON_H
             ? SCOUT_NAV_LEFT : scout_navigation(scout.page, x, y, cyd_landscape());
-        scout_navigation_action(action);
+        if (action == SCOUT_NAV_LED_TEST) {
+            /* The former Test LED button is split: LED on/off left, Sound on/off right. */
+            const int left = cyd_landscape() ? cyd_width() / 2 + 6 : 16;
+            const int span = cyd_landscape() ? (cyd_width() - 44) / 2 : cyd_width() - 32;
+            scout_toggle_indicator(x >= left + span / 2);
+        } else if (action == SCOUT_NAV_ORIENTATION) {
+            /* The orientation row: Portrait / Landscape, or the Flip button at its right end. */
+            if (x >= cyd_width() - 16 - SCOUT_FLIP_W) scout_apply_orientation(cyd_landscape(), !cyd_flipped());
+            else scout_apply_orientation(!cyd_landscape(), cyd_flipped());
+        } else scout_navigation_action(action);
     }
     scout.touching = down;
     bool boot = cyd_boot_pressed();
+#if CYD_PIN_TP_IRQ < 0
+    static int64_t boot_at;
+    static bool boot_held;
+    const int64_t now = esp_timer_get_time();
+    if (boot && !scout.boot_down) { boot_at = now; boot_held = false; }
+    /* The long hold fires while held; the shorter ones are only known on release. */
+    if (boot && !boot_held && now - boot_at >= SCOUT_BOOT_LONG_US) { boot_held = true; scout_boot_action(true); }
+    if (!boot && scout.boot_down && !boot_held) {
+        const int64_t held = now - boot_at;
+        if (held >= SCOUT_BOOT_HOLD_US) scout_boot_action(false);
+        else if (held >= SCOUT_BOOT_DEBOUNCE_US) scout_boot_next();
+    }
+#if CONFIG_CYD_C5_ENCODER
+    scout_wheel_input(now);
+#endif
+#else
     if (boot && !scout.boot_down && scout.page==SCOUT_SCAN_PAGE && !scout.video_full) {
         if (scout.scan.mode == FPV_HIT || scout.scan.mode == FPV_LOCK) scout_start_auto(false);
     }
+#endif
     scout.boot_down = boot;
 }
 static int scout_corner_inset(int radius, int row) {
@@ -765,6 +974,20 @@ static void scout_round(int x, int y, int w, int h, int radius, uint16_t colour)
 }
 static void scout_center(int x, int y, int width, const char *text, uint16_t fg, uint16_t bg) {
     cyd_label(x + (width - cyd_label_width(text, CYD_FONT_UI)) / 2, y, text, fg, bg, CYD_FONT_UI);
+}
+
+/* Boards without touch have no working Back button, and the title takes its place.
+ * Narrow panels (172 px) stack text over more lines instead of sharing one. */
+#define SCOUT_TOUCH (CYD_PIN_TP_IRQ >= 0)
+#define SCOUT_TITLE_X (SCOUT_TOUCH ? 78 : 12)   /* SCOUT_NARROW / SCOUT_SHORT: scout_layout.h */
+static void scout_back_button(uint16_t button, uint16_t fg) {
+    if (!SCOUT_TOUCH) return;
+    scout_round(8,6,58,28,7,button);
+    scout_center(8,11,58,"Back",fg,button);
+}
+/* The UI font when the text fits in max_px, otherwise the small font. */
+static cyd_font_t scout_fit_font(const char *text, int max_px) {
+    return cyd_label_width(text, CYD_FONT_UI) <= max_px ? CYD_FONT_UI : CYD_FONT_SMALL;
 }
 
 typedef struct {
@@ -884,7 +1107,7 @@ static void scout_waterfall_draw(int y, int height, const char *view) {
     }
 }
 static void scout_draw_scan_plot(void) {
-    if (scout.video_full) return;
+    if (scout.video_full || SCOUT_SHORT) return;   /* short screens give its rows to the video */
     if (scout.scan_waterfall) scout_waterfall_draw(SCOUT_SPEC_Y, SCOUT_SPEC_H, "Waterfall");
     else scout_spectrum_draw(SCOUT_SPEC_H, "Sweep");
     scout.scan_plot_dirty = false;
@@ -1111,18 +1334,22 @@ static void scout_draw(int64_t now) {
     const char *label = scout.comparing ? "Comparing video" : hit || locked ? "Waiting for sync" : scout.manual ? "Monitoring channel" : "Scanning";
     const char *hint = hit || locked ? "Analog video preview" : "No confirmed video";
     char rf_detail[48];
+    const char *hint2 = "";   /* narrow panels: the confidence gets its own line */
     if (scout.digital.shown.kind && mode == FPV_SCAN && !scout.comparing && !error) {
         static const char *const labels[] = {"", "Digital signal", "Likely DJI O4", "Likely Avatar"};
+        const char *confidence = scout.digital.shown.kind == SCOUT_RF_UNKNOWN ? "Type unconfirmed" : "Medium confidence";
         label = labels[scout.digital.shown.kind];
-        snprintf(rf_detail, sizeof(rf_detail), "~%u MHz  /  %s", scout.digital.shown.mhz,
-                 scout.digital.shown.kind == SCOUT_RF_UNKNOWN ? "Type unconfirmed" : "Medium confidence");
+        if (SCOUT_NARROW) {
+            snprintf(rf_detail, sizeof(rf_detail), "~%u MHz", scout.digital.shown.mhz);
+            hint2 = confidence;
+        } else snprintf(rf_detail, sizeof(rf_detail), "~%u MHz  /  %s", scout.digital.shown.mhz, confidence);
         hint = rf_detail;
     }
     const uint16_t video_bg = CYD_RGB(13,19,28);
     if (refresh) {
         const bool compact_title = locked;
         const scout_bg_label_t top[] = {
-            {compact_title ? 72 : 78,compact_title ? 11 : 8,cyd_landscape() ? "" : "Video",white,
+            {SCOUT_TOUCH ? (compact_title ? 72 : 78) : SCOUT_TITLE_X,compact_title ? 11 : 8,cyd_landscape() ? "" : "Video",white,
              compact_title ? CYD_FONT_SMALL : CYD_FONT_TITLE},
             {12,scale_y,"5.362",muted,CYD_FONT_SMALL},
             {(width-cyd_label_width(middle,CYD_FONT_SMALL))/2,scale_y,middle,white,CYD_FONT_SMALL},
@@ -1133,12 +1360,12 @@ static void scout_draw(int64_t now) {
             const scout_bg_label_t idle[] = {
                 {(width-cyd_label_width(label,CYD_FONT_UI))/2,video_y+video_h/2-13,label,white,CYD_FONT_UI},
                 {(width-cyd_label_width(hint,CYD_FONT_SMALL))/2,video_y+video_h/2+13,hint,muted,CYD_FONT_SMALL},
+                {(width-cyd_label_width(hint2,CYD_FONT_SMALL))/2,video_y+video_h/2+31,hint2,muted,CYD_FONT_SMALL},
             };
             scout_strip(video_y, video_y + video_h, video_bg, wallpaper, idle, sizeof(idle) / sizeof(idle[0]));
         }
         scout_background(video_y + video_h, height, bg, NULL, 0);
-        scout_round(8,6,58,28,7,button);
-        scout_center(8,11,58,"Back",white,button);
+        scout_back_button(button,white);
     }
     const int pill_w = locked ? 110 : 78, pill_x = width - pill_w - 12;
     char rssi[12], lq[8], link[32], strength[20] = "";
@@ -1159,13 +1386,15 @@ static void scout_draw(int64_t now) {
     scout_pill(pill_x, locked ? 4 : 8, pill_w, locked ? 32 : 24, pill, badge, status_y == 6 ? 2 : 1);
     scout_draw_scan_plot();
     scout_draw_scan_channel(!scout.manual && !scout.comparing && mode == FPV_SCAN);
-    if (refresh && scout_single_scan_action()) {
+    if (SCOUT_SHORT) {
+        /* No room under the video: BOOT holds still press these buttons. */
+    } else if (refresh && scout_single_scan_action()) {
         scout_round(12, button_y, width - 24, SCOUT_BUTTON_H, 8, button);
         scout_center(12, button_y+7, width - 24, "Manual", white, button);
     } else if (refresh) {
         scout_round(12, button_y, button_w, SCOUT_BUTTON_H, 8, button);
         scout_round(right_button, button_y, button_w, SCOUT_BUTTON_H, 8, button);
-        scout_center(12, button_y+7, button_w, "Auto scan", white, button);
+        scout_center(12, button_y+7, button_w, SCOUT_NARROW ? "Auto" : "Auto scan", white, button);
         if (scout.manual) {
             const int arrow = SCOUT_ARROW_W(cyd_landscape());
             scout_center(right_button,button_y+7,button_w,"Channel",white,button);
@@ -1199,14 +1428,13 @@ static void scout_draw_tuner(void) {
         snprintf(value, sizeof(value), "%u MHz", (unsigned)scout.tuner_mhz);
     } else snprintf(value, sizeof(value), "%u-%u MHz", SCOUT_BAND_LOW, SCOUT_BAND_HIGH);
     const scout_bg_label_t labels[] = {
-        {78,8,"Tune channel",white,CYD_FONT_TITLE},
+        {SCOUT_TITLE_X,8,"Tune channel",white,CYD_FONT_TITLE},
         {(width-cyd_label_width(value,CYD_FONT_UI))/2,cyd_landscape()?80:92,value,
          valid ? white : muted,CYD_FONT_UI},
     };
     const bool buffered = cyd_frame_begin();
     scout_background(0,height,bg,labels,sizeof(labels)/sizeof(labels[0]));
-    scout_round(8,6,58,28,7,button);
-    scout_center(8,11,58,"Back",white,button);
+    scout_back_button(button,white);
     for (int tab = 0; tab < 2; tab++) {
         const int x = scout_tuner_edge(tab,2), w = scout_tuner_edge(tab+1,2) - x - 6;
         const bool active = tab == direct;
@@ -1254,10 +1482,9 @@ static void scout_draw_signal_log(int64_t now) {
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
     const bool detail = scout.log_selection >= 0;
     const bool buffered = cyd_frame_begin();
-    const scout_bg_label_t title = {78,8,detail?"Signal Details":"Signal Log",white,CYD_FONT_TITLE};
+    const scout_bg_label_t title = {SCOUT_TITLE_X,8,detail?"Signal Details":"Signal Log",white,CYD_FONT_TITLE};
     scout_background(0,height,bg,&title,1);
-    scout_round(8,6,58,28,7,button);
-    scout_center(8,11,58,"Back",white,button);
+    scout_back_button(button,white);
     if (detail) {
         const scout_log_entry_t *e = &scout_log.entries[scout.log_selection];
         char frequency[36], strength[32], logged[32], seen[32], lost[32];
@@ -1271,18 +1498,20 @@ static void scout_draw_signal_log(int64_t now) {
         scout_log_time(lost,e->lost_run,e->lost_seconds);
         const char *const labels[] = {"Frequency", "Strength", "Logged", "Last seen", "Last lost"};
         const char *const values[] = {frequency,strength,logged,seen,lost};
-        cyd_label(16,47,scout_log_names[e->kind],white,bg,CYD_FONT_UI);
+        cyd_label(16,SCOUT_SHORT ? 38 : 47,scout_log_names[e->kind],white,bg,CYD_FONT_UI);
         for (unsigned i=0; i<5; ++i) {
-            const int y = 82 + i * 27;
+            /* Narrow: each value under its label instead of beside it. Short: tighter rows. */
+            const int y = SCOUT_NARROW ? 76 + i * 38 : SCOUT_SHORT ? 60 + i * 22 : 82 + i * 27;
             cyd_label(16,y,labels[i],muted,bg,CYD_FONT_SMALL);
-            cyd_label(84,y-1,values[i],white,bg,CYD_FONT_SMALL);
+            if (SCOUT_NARROW) cyd_label(16,y+16,values[i],white,bg,CYD_FONT_SMALL);
+            else cyd_label(SCOUT_SHORT ? 96 : 84,y-1,values[i],white,bg,CYD_FONT_SMALL);
         }
     } else {
         if (scout.log_clear_confirm) {
             cyd_label(16,74,"Clear the active log?",white,bg,CYD_FONT_UI);
         } else if (!scout_log.count) {
             cyd_label(16,70,"No signals recorded",white,bg,CYD_FONT_UI);
-            cyd_label(16,96,"Run a scanner to fill the log",muted,bg,CYD_FONT_SMALL);
+            cyd_label(16,96,SCOUT_NARROW ? "Run a scanner first" : "Run a scanner to fill the log",muted,bg,CYD_FONT_SMALL);
         } else {
             if (scout_log.count > rows) {
                 scout_round(12,37,70,23,6,button);
@@ -1303,7 +1532,7 @@ static void scout_draw_signal_log(int64_t now) {
                 else if (age < 3600) snprintf(last_seen,sizeof(last_seen),"%u min ago",age / 60);
                 else snprintf(last_seen,sizeof(last_seen),"%u h ago",age / 3600);
                 scout_round(12,y,width-24,32,6,card);
-                cyd_label(20,y+1,scout_log_names[e->kind],white,card,CYD_FONT_UI);
+                cyd_label(20,y+1,scout_log_names[e->kind],white,card,scout_fit_font(scout_log_names[e->kind],width-40));
                 cyd_label(20,y+17,frequency,muted,card,CYD_FONT_SMALL);
                 cyd_label(width-20-cyd_label_width(last_seen,CYD_FONT_SMALL),y+17,last_seen,muted,card,CYD_FONT_SMALL);
             }
@@ -1311,14 +1540,17 @@ static void scout_draw_signal_log(int64_t now) {
         const char *status = scout.log_status[0] ? scout.log_status :
             scout_log_fault ? "Log storage unavailable" :
             scout_log.count == SCOUT_LOG_CAPACITY ? "Log full. Save or clear." : "";
-        if (!scout.log_clear_confirm && status[0]) cyd_label(16,height-54,status,muted,bg,CYD_FONT_SMALL);
+        if (!scout.log_clear_confirm && status[0] && !SCOUT_SHORT) cyd_label(16,height-54,status,muted,bg,CYD_FONT_SMALL);
         const int button_w = width / 2 - 18, right = width / 2 + 6;
+        /* Short screens use the button rows for entries (SCOUT_LOG_ROWS); BOOT holds still press them. */
+        if (SCOUT_SHORT) goto buttons_done;
         scout_round(12,SCOUT_BUTTON_Y,button_w,SCOUT_BUTTON_H,8,button);
         scout_round(right,SCOUT_BUTTON_Y,button_w,SCOUT_BUTTON_H,8,button);
         const uint16_t button_fg = scout_log.count ? white : muted;
-        scout_center(12,SCOUT_BUTTON_Y+7,button_w,scout.log_clear_confirm?"Cancel":"Save to SD",button_fg,button);
+        scout_center(12,SCOUT_BUTTON_Y+7,button_w,scout.log_clear_confirm?"Cancel":SCOUT_NARROW?"Save":"Save to SD",button_fg,button);
         scout_center(right,SCOUT_BUTTON_Y+7,button_w,scout.log_clear_confirm?"Clear log":"Clear",button_fg,button);
     }
+buttons_done:
     if (buffered) cyd_frame_end(0,0);
     scout.last_draw = now;
     scout.dirty = false;
@@ -1334,12 +1566,11 @@ static void scout_draw_settings(void) {
     const uint16_t white=CYD_RGB(238,243,250), muted=CYD_RGB(145,161,182);
     bool buffered = scout_wallpaper_visible() && cyd_frame_begin();
     const scout_bg_label_t labels[] = {
-        {78,8,"Settings",white,CYD_FONT_TITLE},
+        {SCOUT_TITLE_X,8,"Settings",white,CYD_FONT_TITLE},
         {16,cyd_height()-13,cyd_wallpaper_status(),muted,CYD_FONT_SMALL},
     };
     scout_background(0,cyd_height(),bg,labels,sizeof(labels) / sizeof(labels[0]));
-    scout_round(8,6,58,28,7,button);
-    scout_center(8,11,58,"Back",white,button);
+    scout_back_button(button,white);
     scout_round(16,SCOUT_RESCAN_Y,utility_w,SCOUT_SETTING_H,9,button);
     cyd_label(28,SCOUT_RESCAN_Y+9,"Auto rescan",muted,button,CYD_FONT_UI);
     const char *rescan = scout.auto_rescan ? "On" : "Off";
@@ -1351,11 +1582,13 @@ static void scout_draw_settings(void) {
               landscape ? CYD_FONT_SMALL : CYD_FONT_UI);
     const int start_value_x = landscape ? start_x+12 : width-33-cyd_label_width(start,CYD_FONT_UI);
     cyd_label(start_value_x,start_y+(landscape ? 16 : 9),start,white,button,CYD_FONT_UI);
-    scout_round(16,SCOUT_ORIENTATION_Y,card_w,SCOUT_SETTING_H,9,button);
-    cyd_label(28,SCOUT_ORIENTATION_Y+9,"Orientation",muted,button,CYD_FONT_UI);
-    const char *orientation = landscape ? "Landscape" : "Portrait";
-    cyd_label(width-33-cyd_label_width(orientation,CYD_FONT_UI),SCOUT_ORIENTATION_Y+9,
-              orientation,white,button,CYD_FONT_UI);
+    /* Portrait / Landscape toggle, and Flip (180 degrees) beside it, lit while flipped. */
+    const int orientation_w = card_w - SCOUT_FLIP_W - 6, flip_x = 16 + orientation_w + 6;
+    const uint16_t flip_bg = cyd_flipped() ? CYD_RGB(17,58,53) : button;
+    scout_round(16,SCOUT_ORIENTATION_Y,orientation_w,SCOUT_SETTING_H,9,button);
+    scout_center(16,SCOUT_ORIENTATION_Y+7,orientation_w,landscape ? "Landscape" : "Portrait",white,button);
+    scout_round(flip_x,SCOUT_ORIENTATION_Y,SCOUT_FLIP_W,SCOUT_SETTING_H,9,flip_bg);
+    scout_center(flip_x,SCOUT_ORIENTATION_Y+7,SCOUT_FLIP_W,"Flip",cyd_flipped() ? CYD_RGB(64,218,190) : white,flip_bg);
     scout_round(16,SCOUT_SIGNAL_CAL_Y,card_w,SCOUT_SETTING_H,9,button);
     scout_center(16,SCOUT_SIGNAL_CAL_Y+7,card_w,"Signal Calibration",white,button);
     scout_round(16,SCOUT_WALLPAPER_Y,half_w,SCOUT_SETTING_H,9,button);
@@ -1369,8 +1602,16 @@ static void scout_draw_settings(void) {
     scout_center(right_x,SCOUT_WALLPAPER_Y+7,half_w,"Next image",white,button);
     scout_round(16,SCOUT_CALIBRATE_Y,utility_w,SCOUT_SETTING_H,9,button);
     scout_center(16,SCOUT_CALIBRATE_Y+9,utility_w,"Calibrate touch",white,button);
-    scout_round(test_x,test_y,utility_w,SCOUT_SETTING_H,9,button);
-    scout_center(test_x,test_y+9,utility_w,"Test LED",white,button);
+    /* The former Test LED button, split: LED on/off and Sound on/off (switching on tests it). */
+    const int toggle_w = (utility_w - 6) / 2;
+    scout_round(test_x,test_y,toggle_w,SCOUT_SETTING_H,9,button);
+    scout_round(test_x+toggle_w+6,test_y,toggle_w,SCOUT_SETTING_H,9,button);
+    scout_center(test_x,test_y+9,toggle_w,scout_led_on ? "LED On" : "LED Off",white,button);
+    scout_center(test_x+toggle_w+6,test_y+9,toggle_w,
+                 CONFIG_CYD_C5_BUZZER_GPIO < 0 ? "No sound" :
+                 toggle_w < 74 ? (scout_sound_on ? "Snd On" : "Snd Off") :   /* landscape half: 66 px */
+                 scout_sound_on ? "Sound On" : "Sound Off",
+                 CONFIG_CYD_C5_BUZZER_GPIO < 0 ? muted : white,button);
     if (buffered) cyd_frame_end(0,0);
     scout.dirty=false;
 }
@@ -1407,10 +1648,9 @@ static void scout_draw_calibration(int64_t now) {
     const uint16_t bg=CYD_RGB(10,14,20), button=CYD_RGB(27,38,54);
     const uint16_t white=CYD_RGB(238,243,250), muted=CYD_RGB(145,161,182), teal=CYD_RGB(64,218,190);
     const bool buffered = cyd_frame_begin();
-    const scout_bg_label_t title[] = {{77,8,scout_cal_names[tool],white,CYD_FONT_TITLE}};
+    const scout_bg_label_t title[] = {{SCOUT_TITLE_X,8,scout_cal_names[tool],white,CYD_FONT_TITLE}};
     scout_background(0,height,bg,title,1);
-    scout_round(8,6,58,28,7,button);
-    scout_center(8,11,58,"Back",white,button);
+    scout_back_button(button,white);
 
     if (tool == SCOUT_CAL_MENU) {
         for (unsigned i = SCOUT_CAL_ANALOG; i <= SCOUT_CAL_RID; ++i) {
@@ -1508,45 +1748,54 @@ static void scout_draw_calibration(int64_t now) {
 
 static void scout_draw_remote_id(int64_t now) {
     const int width = cyd_width(), height = cyd_height();
-    const int top = 64, pitch = cyd_landscape() ? 42 : 54;
+    const int top = 64, pitch = SCOUT_NARROW ? 70 : cyd_landscape() ? 42 : 54;
+    const unsigned max_shown = CYD_W < 200 ? (unsigned)((height - top) / pitch) : SCOUT_RID_CAPACITY;
     const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54), card = CYD_RGB(17,24,35);
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
     const bool buffered = scout.dirty && cyd_frame_begin();
     if (scout.dirty) {
-        const scout_bg_label_t title[] = {{77,8,"RemoteID Check",white,CYD_FONT_TITLE}};
+        const scout_bg_label_t title[] = {{SCOUT_TITLE_X,8,"RemoteID Check",white,CYD_FONT_TITLE}};
         scout_background(0,41,bg,title,1);
-        scout_round(8,6,58,28,7,button);
-        scout_center(8,11,58,"Back",white,button);
+        scout_back_button(button,white);
     }
     char status[40];
     if (scout_rid && scout_rid->ble_window)
         snprintf(status,sizeof(status),"Scanning Bluetooth");
     else if (scout_rid)
-        snprintf(status,sizeof(status),scout_rid->ble_enabled ? "Scanning Wi-Fi ch %u" : "Wi-Fi ch %u / BLE unavailable",
-                 scout_rid->channel);
+        snprintf(status,sizeof(status),scout_rid->ble_enabled ? "Scanning Wi-Fi ch %u" :
+                 SCOUT_NARROW ? "Wi-Fi ch %u, no BLE" : "Wi-Fi ch %u / BLE unavailable", scout_rid->channel);
     else
         snprintf(status,sizeof(status),"Radio unavailable");
     const scout_bg_label_t sub[] = {{16,44,status,muted,CYD_FONT_SMALL}};
     scout_background(41,top,bg,sub,1);
     unsigned shown = 0;
-    for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i) {
+    for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY && shown < max_shown; ++i) {
         const int64_t seen = scout_rid->aircraft[i].seen;
         if (!seen || now - seen >= SCOUT_RID_EXPIRY_US) continue;
         const scout_rid_packet_t *p = &scout_rid->aircraft[i].packet;
         const int y = top + (int)shown++ * pitch;
-        char details[48];
+        char details[48], signal[32];
         const char *transport = p->transport == 3 ? "Bluetooth" : p->transport == 2 ? "Wi-Fi NAN" : "Wi-Fi Beacon";
-        snprintf(details,sizeof(details),"%s  /  %d dBm  /  %u s",
-                 transport,p->rssi,(unsigned)((now-seen)/1000000));
+        const unsigned age = (unsigned)((now-seen)/1000000);
+        /* Narrow: ID, transport and signal / age on three lines; IDs too wide for the UI font use the small one. */
+        const char *id = p->id[0] ? p->id : SCOUT_NARROW ? "Waiting for ID" : "Waiting for aircraft ID";
+        if (SCOUT_NARROW) {
+            snprintf(details,sizeof(details),"%s",transport);
+            snprintf(signal,sizeof(signal),"%d dBm  /  %u s",p->rssi,age);
+        } else {
+            snprintf(details,sizeof(details),"%s  /  %d dBm  /  %u s",transport,p->rssi,age);
+            signal[0] = '\0';
+        }
         const scout_bg_label_t lines[] = {
-            {20,y+3,p->id[0] ? p->id : "Waiting for aircraft ID",white,CYD_FONT_UI},
+            {20,y+3,id,white,SCOUT_NARROW ? scout_fit_font(id,width-40) : CYD_FONT_UI},
             {20,y+22,details,muted,CYD_FONT_SMALL},
+            {20,y+40,signal,muted,CYD_FONT_SMALL},
         };
-        scout_pill(12,y,width-24,pitch-4,card,lines,2);
+        scout_pill(12,y,width-24,pitch-4,card,lines,3);
         scout_background(y+pitch-4,y+pitch,bg,NULL,0);
     }
     const int clear_from = top + (int)shown * pitch;
-    const scout_bg_label_t idle[] = {{16,top+11,"No Remote ID broadcasts",muted,CYD_FONT_UI}};
+    const scout_bg_label_t idle[] = {{16,top+11,SCOUT_NARROW ? "No broadcasts yet" : "No Remote ID broadcasts",muted,CYD_FONT_UI}};
     scout_background(clear_from,height,bg,idle,shown || !scout_rid ? 0 : 1);
     if (buffered) cyd_frame_end(0,0);
     scout.last_draw = now;
@@ -1561,12 +1810,16 @@ static void scout_draw_all(int64_t now) {
     const char *const names[] = {"Analog Video", "Digital Video", "Control Links", "Remote ID"};
     const char *const phases[] = {"Sweeping analog video", "Checking digital activity",
                                   "Sweeping control links", "Listening for Remote ID"};
+    /* Short screens put the phase on the title row instead of the version. */
+    const char *phase = phases[scout.all.phase];
     const scout_bg_label_t heading[] = {
         {16,9,"FPV Scout",white,CYD_FONT_TITLE},
-        {width-16-cyd_label_width(SCOUT_VERSION_LABEL,CYD_FONT_SMALL),14,SCOUT_VERSION_LABEL,muted,CYD_FONT_SMALL},
-        {16,35,phases[scout.all.phase],muted,CYD_FONT_SMALL},
+        SCOUT_SHORT ? (scout_bg_label_t){width-16-cyd_label_width(phase,CYD_FONT_SMALL),14,phase,muted,CYD_FONT_SMALL} :
+            (scout_bg_label_t){width-16-cyd_label_width(SCOUT_VERSION_LABEL,CYD_FONT_SMALL),14,SCOUT_VERSION_LABEL,muted,CYD_FONT_SMALL},
+        {16,35,SCOUT_SHORT ? "" : phase,muted,CYD_FONT_SMALL},
     };
-    char analog[24] = "", digital[40] = "", remote[28] = "";
+    /* Narrow panels split each result over two lines instead of "label / MHz". */
+    char analog[24] = "", digital[40] = "", digital_mhz[16] = "", remote[28] = "";
     const scout_rf_hit_t rf = scout.all.digital.shown;
     if (scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US) {
         const scout_channel_t ch = scout_channels[scout.all.analog_channel];
@@ -1575,27 +1828,45 @@ static void scout_draw_all(int64_t now) {
     if (rf.kind && rf.mhz) {
         const char *label = rf.kind == SCOUT_RF_O4 ? "Likely DJI O4" :
                             rf.kind == SCOUT_RF_AVATAR ? "Likely Avatar" : "Digital signal";
-        snprintf(digital,sizeof(digital),"%s / %u MHz",label,rf.mhz);
+        if (SCOUT_NARROW) {
+            snprintf(digital,sizeof(digital),"%s",label);
+            snprintf(digital_mhz,sizeof(digital_mhz),"%u MHz",rf.mhz);
+        } else snprintf(digital,sizeof(digital),"%s / %u MHz",label,rf.mhz);
     }
     const bool elrs = scout.control.elrs_hops >= 2 && now - scout.control.elrs_at < 8000000;
     const bool dji = scout.control.dji_matches >= 2 && now - scout.control.dji_at < 8000000;
     const unsigned remote_count = scout_rid_recent(now);
     if (remote_count) snprintf(remote,sizeof(remote),"%u recent %s",remote_count,remote_count == 1 ? "report" : "reports");
     const char *const results[] = {analog, digital,
-        elrs && dji ? "ELRS and DJI-like activity" : elrs ? "Likely ELRS" : dji ? "DJI-like activity" : "",
+        elrs && dji ? (SCOUT_NARROW ? "Likely ELRS" : "ELRS and DJI-like activity") :
+        elrs ? "Likely ELRS" : dji ? "DJI-like activity" : "",
         remote};
+    const char *const second[] = {"", digital_mhz, SCOUT_NARROW && elrs && dji ? "DJI-like activity" : "", ""};
+    const int row_h = SCOUT_NARROW ? 58 : SCOUT_SHORT ? 30 : SCOUT_ALL_ROW_H(landscape);
+    const int row_pitch = SCOUT_NARROW ? 64 : SCOUT_SHORT ? 33 : SCOUT_ALL_ROW_PITCH(landscape);
+    const int row_y = SCOUT_SHORT ? 38 : SCOUT_ALL_ROW_Y;
     const bool buffered = cyd_frame_begin();
-    scout_background(0,height,bg,heading,sizeof(heading)/sizeof(heading[0]));
+    /* Without a frame buffer a full clear flashes on every phase change: after the first
+     * draw only the heading is redrawn here, and each card below rewrites its own rows. */
+    const bool full = buffered || scout_menu_stale || scout_wallpaper_visible();
+    scout_background(0,full ? height : row_y,bg,heading,sizeof(heading)/sizeof(heading[0]));
+    scout_menu_stale = false;
     for (unsigned i = 0; i < sizeof(names)/sizeof(names[0]); ++i) {
-        const int y = SCOUT_ALL_ROW_Y + (int)i * SCOUT_ALL_ROW_PITCH(landscape);
+        const int y = row_y + (int)i * row_pitch;
         const bool detected = results[i][0] != '\0';
+        const uint16_t result_color = detected ? teal : muted;
+        const char *result = detected ? results[i] : "No recent detection";
+        /* Short: one line per card, the result right-aligned beside the name. */
+        const int result_x = SCOUT_SHORT ? width-28-cyd_label_width(result,CYD_FONT_SMALL) : 28;
         const scout_bg_label_t labels[] = {
-            {28,y+2,names[i],white,CYD_FONT_UI},
-            {28,y+(landscape ? 17 : 23),detected ? results[i] : "No recent detection",detected ? teal : muted,CYD_FONT_SMALL},
-            {width-38,y+(landscape ? 7 : 13),">",white,CYD_FONT_UI},
+            {28,y+(SCOUT_NARROW ? 3 : SCOUT_SHORT ? 6 : 2),names[i],white,CYD_FONT_UI},
+            {result_x,y+(SCOUT_SHORT ? 8 : landscape ? 17 : 23),result,result_color,CYD_FONT_SMALL},
+            {28,y+39,second[i],result_color,CYD_FONT_SMALL},
+            {width-38,y+(landscape ? 7 : 13),SCOUT_TOUCH ? ">" : "",white,CYD_FONT_UI},   /* tap hint */
         };
-        scout_pill(16,y,width-32,SCOUT_ALL_ROW_H(landscape),card,labels,sizeof(labels)/sizeof(labels[0]));
+        scout_pill(16,y,width-32,row_h,card,labels,sizeof(labels)/sizeof(labels[0]));
     }
+    if (SCOUT_TOUCH) {   /* the tool buttons only answer to touch */
     const char *const tools[] = {"Spectrum", "Settings", "Signal Log", "Composite"};
     const int w = width / 2 - 22, h = SCOUT_MENU_TOOL_H(landscape);
     for (unsigned i = 0; i < sizeof(tools)/sizeof(tools[0]); ++i) {
@@ -1605,14 +1876,15 @@ static void scout_draw_all(int64_t now) {
         const int text_x = x + (w-cyd_label_width(tools[i],CYD_FONT_SMALL))/2;
         cyd_label(text_x,y+(h-12)/2,tools[i],white,button,CYD_FONT_SMALL);
     }
+    }
     if (buffered) cyd_frame_end(0,0);
     scout.last_draw = now;
     scout.dirty = false;
 }
 
-static void scout_draw_control_card(int y, int height, const char *name, const char *status,
+static void scout_draw_control_card(int x, int y, int card_w, int height, const char *name, const char *status,
                                     bool active, bool identified, const scout_control_reading_t *signal) {
-    const int width = cyd_width();
+    const int left = x + 10, right = x + card_w - 10;   /* text inside the card */
     const uint16_t card=CYD_RGB(17,24,35), white=CYD_RGB(238,243,250);
     const uint16_t muted=CYD_RGB(145,161,182), teal=CYD_RGB(64,218,190);
     char prob[16]="Prob --", rssi[18]="RSSI --", lq[14]="LQ --";
@@ -1622,14 +1894,23 @@ static void scout_draw_control_card(int y, int height, const char *name, const c
         snprintf(lq,sizeof(lq),"LQ %u%%",signal->quality);
     }
     const int metric_y = y + height - 22;
-    const scout_bg_label_t labels[] = {
-        {22,y+7,name,white,CYD_FONT_UI},
-        {width-22-cyd_label_width(status,CYD_FONT_SMALL),y+9,status,identified?teal:muted,CYD_FONT_SMALL},
-        {22,metric_y,prob,muted,CYD_FONT_SMALL},
-        {(width-cyd_label_width(rssi,CYD_FONT_SMALL))/2,metric_y,rssi,muted,CYD_FONT_SMALL},
-        {width-22-cyd_label_width(lq,CYD_FONT_SMALL),metric_y,lq,muted,CYD_FONT_SMALL},
+    /* Narrow cards (172-px panels): name, status, Prob + LQ, then RSSI, one above the other. */
+    const scout_bg_label_t narrow[] = {
+        {left,y+6,name,white,CYD_FONT_UI},
+        {left,y+25,status,identified?teal:muted,CYD_FONT_SMALL},
+        {left,y+43,prob,muted,CYD_FONT_SMALL},
+        {right-cyd_label_width(lq,CYD_FONT_SMALL),y+43,lq,muted,CYD_FONT_SMALL},
+        {left,y+59,rssi,muted,CYD_FONT_SMALL},
     };
-    scout_pill(12,y,width-24,height,card,labels,sizeof(labels)/sizeof(labels[0]));
+    const scout_bg_label_t wide[] = {
+        {left,y+7,name,white,CYD_FONT_UI},
+        {right-cyd_label_width(status,CYD_FONT_SMALL),y+9,status,identified?teal:muted,CYD_FONT_SMALL},
+        {left,metric_y,prob,muted,CYD_FONT_SMALL},
+        {x+(card_w-cyd_label_width(rssi,CYD_FONT_SMALL))/2,metric_y,rssi,muted,CYD_FONT_SMALL},
+        {right-cyd_label_width(lq,CYD_FONT_SMALL),metric_y,lq,muted,CYD_FONT_SMALL},
+    };
+    const scout_bg_label_t *labels = card_w < 200 ? narrow : wide;
+    scout_pill(x,y,card_w,height,card,labels,sizeof(wide)/sizeof(wide[0]));
 }
 
 static void scout_draw_control(bool waterfall_changed) {
@@ -1638,30 +1919,32 @@ static void scout_draw_control(bool waterfall_changed) {
     const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54);
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
     const scout_control_t *c = &scout.control;
-    const int top = landscape ? 40 : 46, card_h = landscape ? 54 : 62;
-    const int bottom = height - card_h - 8;
+    /* Short screens (320 x 172) put the two cards side by side above the waterfall. */
+    const int top = landscape ? 40 : 46, card_h = SCOUT_NARROW || SCOUT_SHORT ? 78 : landscape ? 54 : 62;
+    const int card_w = SCOUT_SHORT ? (width - 36) / 2 : width - 24;
+    const int second_x = SCOUT_SHORT ? 24 + card_w : 12, second_y = SCOUT_SHORT ? top : height - card_h - 8;
     const int scale_y = top + card_h + 6, waterfall_y = scale_y + 17;
+    const int waterfall_h = SCOUT_SHORT ? height - waterfall_y - 4 : second_y - waterfall_y - 8;
     const bool full = scout.dirty, buffered = full && cyd_frame_begin();
     if (full) {
-        const char *plot_title = "2.4 GHz waterfall";
+        const char *plot_title = CYD_W < 200 ? "2.4 GHz" : "2.4 GHz waterfall";   /* between 2400 and 2490 */
         const scout_bg_label_t labels[] = {
-            {78,8,"Control Links",white,CYD_FONT_TITLE},
+            {SCOUT_TITLE_X,8,"Control Links",white,CYD_FONT_TITLE},
             {12,scale_y,"2400",muted,CYD_FONT_SMALL},
             {(width-cyd_label_width(plot_title,CYD_FONT_SMALL))/2,scale_y,plot_title,white,CYD_FONT_SMALL},
             {width-12-cyd_label_width("2490",CYD_FONT_SMALL),scale_y,"2490",muted,CYD_FONT_SMALL},
         };
         scout_background(0,height,bg,labels,sizeof(labels)/sizeof(labels[0]));
-        scout_round(8,6,58,28,7,button);
-        scout_center(8,11,58,"Back",white,button);
+        scout_back_button(button,white);
     }
     char elrs_text[24]="Scanning", dji_text[24]="Scanning";
     if (c->elrs_hops == 1) snprintf(elrs_text,sizeof(elrs_text),"Checking SF%u",c->elrs_sf);
     if (c->elrs_hops >= 2) snprintf(elrs_text,sizeof(elrs_text),"Likely ELRS SF%u",c->elrs_sf);
     if (c->dji_matches == 1) snprintf(dji_text,sizeof(dji_text),"Checking");
     if (c->dji_matches >= 2) snprintf(dji_text,sizeof(dji_text),"Likely %u MHz",c->dji_mhz);
-    scout_draw_control_card(top,card_h,"ELRS LoRa",elrs_text,c->elrs_hops != 0,c->elrs_hops >= 2,&c->elrs);
-    if (full || waterfall_changed) scout_waterfall_draw(waterfall_y,bottom-waterfall_y-8,NULL);
-    scout_draw_control_card(bottom,card_h,"DJI OcuSync",dji_text,c->dji_matches != 0,c->dji_matches >= 2,&c->dji);
+    scout_draw_control_card(12,top,card_w,card_h,"ELRS LoRa",elrs_text,c->elrs_hops != 0,c->elrs_hops >= 2,&c->elrs);
+    if (full || waterfall_changed) scout_waterfall_draw(waterfall_y,waterfall_h,NULL);
+    scout_draw_control_card(second_x,second_y,card_w,card_h,"DJI OcuSync",dji_text,c->dji_matches != 0,c->dji_matches >= 2,&c->dji);
     if (buffered) cyd_frame_end(0,0);
     scout.dirty = false;
 }
@@ -1687,28 +1970,28 @@ static void scout_draw_spectrum_page(int64_t now) {
         const unsigned mhz = band24 ? SCOUT_BAND_24_LOW + bin * (SCOUT_BAND_24_HIGH - SCOUT_BAND_24_LOW) / (SCOUT_SPEC_W - 1) :
             bin <= midpoint ? SCOUT_BAND_LOW + bin * (SCOUT_BAND_MIDDLE - SCOUT_BAND_LOW) / midpoint :
             SCOUT_BAND_MIDDLE + (bin - midpoint) * (SCOUT_BAND_HIGH - SCOUT_BAND_MIDDLE) / (SCOUT_SPEC_W - 1 - midpoint);
-        snprintf(peak, sizeof(peak), "Peak %u MHz", mhz);
+        snprintf(peak, sizeof(peak), SCOUT_NARROW ? "%u MHz" : "Peak %u MHz", mhz);   /* beside "Waterfall" */
     }
 
     const bool refresh = scout.dirty || !scout.last_draw;
     const bool buffered = refresh && cyd_frame_begin();
     if (refresh) {
         const scout_bg_label_t labels[] = {
-            {78,8,"Spectrum",white,CYD_FONT_TITLE},
+            {SCOUT_TITLE_X,8,"Spectrum",white,CYD_FONT_TITLE},
             {SCOUT_SPEC_X,axes,low,muted,CYD_FONT_SMALL},
             {(width-cyd_label_width(middle,CYD_FONT_SMALL))/2,axes,middle,white,CYD_FONT_SMALL},
             {width-SCOUT_SPEC_X-cyd_label_width(high,CYD_FONT_SMALL),axes,high,muted,CYD_FONT_SMALL},
         };
         scout_background(0,height,bg,labels,sizeof(labels)/sizeof(labels[0]));
-        scout_round(8,6,58,28,7,button);
-        scout_center(8,11,58,"Back",white,button);
+        scout_back_button(button,white);
         scout_round(width-72,8,60,24,8,pill);
         const char *state = scout.spectrum_held ? "Hold" : "Live";
         cyd_label(width-72+(60-cyd_label_width(state,CYD_FONT_SMALL))/2,12,state,teal,pill,CYD_FONT_SMALL);
         scout_round(12,SCOUT_BUTTON_Y,button_w,SCOUT_BUTTON_H,8,button);
         scout_round(width/2+6,SCOUT_BUTTON_Y,button_w,SCOUT_BUTTON_H,8,button);
         scout_center(12,SCOUT_BUTTON_Y+7,button_w,scout.spectrum_held ? "Resume" : "Hold",white,button);
-        scout_center(width/2+6,SCOUT_BUTTON_Y+7,button_w,band24 ? "Use 5.8 GHz" : "Use 2.4 GHz",white,button);
+        scout_center(width/2+6,SCOUT_BUTTON_Y+7,button_w,
+                     SCOUT_NARROW ? (band24 ? "5.8 GHz" : "2.4 GHz") : band24 ? "Use 5.8 GHz" : "Use 2.4 GHz",white,button);
     }
     const scout_bg_label_t readings[] = {
         {SCOUT_SPEC_X,axes+15,"Waterfall",muted,CYD_FONT_SMALL},
@@ -1730,11 +2013,10 @@ static void scout_draw_bench(int64_t now) {
     const int view_y = 88, view_h = cyd_landscape() ? button_y - view_y - 4 : 180;
     bool buffered = scout.dirty && scout_wallpaper_visible() && cyd_frame_begin();
     if (scout.dirty) {
-        const scout_bg_label_t title = {78,8,"Composite",white,CYD_FONT_TITLE};
+        const scout_bg_label_t title = {SCOUT_TITLE_X,8,"Composite",white,CYD_FONT_TITLE};
         scout_background(0,scout_bench.running ? view_y : cyd_height(),bg,&title,1);
         if (scout_bench.running) scout_background(view_y+view_h,cyd_height(),bg,NULL,0);
-        scout_round(8,6,58,28,7,button);
-        scout_center(8,11,58,"Back",white,button);
+        scout_back_button(button,white);
         if (scout_bench.running) {
             char status[48];
             bool pal=scout_bench.frame.mode==CVBS_PAL;
@@ -1769,6 +2051,7 @@ static void cyd_ui_init(void) {
     if (cyd_init_with_bus_hook(cyd_wallpaper_init) != ESP_OK) return;
     esp_err_t led_error=cyd_indicator_init();
     if(led_error!=ESP_OK)printf("SCOUT LED init failed: %d\n",(int)led_error);
+    scout_load_indicator();
     const char *title = "FPV Scout", *subtitle = "RF receiver";
     cyd_label((cyd_width()-cyd_label_width(title,CYD_FONT_TITLE))/2,cyd_height()/2-57,
               title,CYD_RGB(238,243,250),CYD_BLACK,CYD_FONT_TITLE);
@@ -1782,6 +2065,9 @@ static void cyd_ui_init(void) {
         return;
     }
     scout_video_init();
+#if CYD_PIN_TP_IRQ < 0 && CONFIG_CYD_C5_ENCODER
+    scout_wheel_init();
+#endif
     scout_log_load();
     scout_load_rescan();
     scout_load_start_page();
@@ -1795,7 +2081,7 @@ static void cyd_ui_host_command(const char *line) {
     if (scout.page == SCOUT_SIGNAL_CAL &&
         (scout.cal.stage == SCOUT_CAL_CHECK || scout.cal.stage == SCOUT_CAL_BASELINE))
         scout.cal.stage = scout.cal.baseline_ready ? SCOUT_CAL_READY : SCOUT_CAL_SETUP;
-    cyd_indicator_rate(0);
+    cyd_indicator_signal(CYD_SIGNAL_NONE, 0);   /* the UI stops while the host owns the radio */
     scout.host = true;
     scout.video_full_state = 0;
     const scout_bg_label_t labels[] = {
@@ -2084,7 +2370,9 @@ static void scout_scan_refresh(int64_t now) {
     const bool fresh_video = sv_v.tv_ok && sv_v.last_row_us && scout.scan.last_sync &&
                              now - sv_v.last_row_us < SCOUT_VIDEO_RECENT_US &&
                              now - scout.scan.last_sync < SCOUT_VIDEO_RECENT_US;
-    const int64_t sweep_period = scout.scan.mode == FPV_SCAN ? 20000 : 200000;
+    /* One waterfall row = 20 sweep slices. While held on a channel a slice used to wait 200 ms
+     * (4 s per row); 50 ms gives ~1 s per row for a few ms of retune every 50 ms. */
+    const int64_t sweep_period = scout.scan.mode == FPV_SCAN ? 20000 : 50000;
     if (scout.scan.mode != FPV_VERIFY && (!held || fresh_video) &&
         now - scout.spectrum_tick >= sweep_period)
         scout_update_spectrum(now);
@@ -2101,8 +2389,8 @@ static void scout_scan_refresh(int64_t now) {
     }
     bool sync=scout.scan.last_sync && now-scout.scan.last_sync<1000000;
     const int32_t strength = scout_rssi(now);
-    cyd_indicator_rate(scout_indicator_rate(held && sync && !scout.errors && strength != INT32_MIN,
-        strength, now - scout.spectrum_updated));
+    scout_led_analog_hz = scout_indicator_rate(held && sync && !scout.errors && strength != INT32_MIN,
+        strength, now - scout.spectrum_updated);
 }
 
 static void scout_shortlist(fpv_evidence_t evidence) {
@@ -2601,6 +2889,38 @@ static void scout_all_step(int64_t now) {
     if (scout.dirty || previous_phase != all->phase) scout_draw_all(now);
 }
 
+/* LED colour and Geiger rate for the current detections. A scanner page shows its own signal
+ * type; elsewhere the priority is analog > digital > control link > Remote ID. */
+static void scout_indicator_update(int64_t now) {
+    unsigned hz[CYD_SIGNAL_REMOTE_ID + 1] = {0};
+    if (scout.page == SCOUT_SCAN_PAGE) hz[CYD_SIGNAL_ANALOG] = scout_led_analog_hz;
+    else if (scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US)
+        hz[CYD_SIGNAL_ANALOG] = 5;   /* the menu sweep keeps the channel, not its strength */
+    const scout_rf_hit_t rf = scout.page == SCOUT_SCAN_PAGE ? scout.digital.shown : scout.all.digital.shown;
+    if (rf.kind && rf.mhz) hz[CYD_SIGNAL_DIGITAL] = scout_indicator_rate(true, rf.contrast, 0);
+    /* Control links: signal level in dBFS; Remote ID: received dBm. Uncalibrated display scales. */
+    const scout_control_t *c = &scout.control;
+    if (c->elrs_hops >= 2 && now - c->elrs_at < 8000000)
+        hz[CYD_SIGNAL_CONTROL] = scout_indicator_scale(c->elrs.dbfs, -60, -10);
+    if (c->dji_matches >= 2 && now - c->dji_at < 8000000) {
+        const unsigned dji = scout_indicator_scale(c->dji.dbfs, -60, -10);
+        if (dji > hz[CYD_SIGNAL_CONTROL]) hz[CYD_SIGNAL_CONTROL] = dji;
+    }
+    for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i) {
+        const int64_t seen = scout_rid->aircraft[i].seen;
+        if (!seen || now - seen >= SCOUT_RID_EXPIRY_US) continue;
+        const unsigned rid = scout_indicator_scale(scout_rid->aircraft[i].packet.rssi, -95, -40);
+        if (rid > hz[CYD_SIGNAL_REMOTE_ID]) hz[CYD_SIGNAL_REMOTE_ID] = rid;
+    }
+    cyd_signal_t kind = CYD_SIGNAL_NONE;
+    if (scout.page == SCOUT_SCAN_PAGE) kind = hz[CYD_SIGNAL_ANALOG] ? CYD_SIGNAL_ANALOG : CYD_SIGNAL_DIGITAL;
+    else if (scout.page == SCOUT_CONTROL) kind = CYD_SIGNAL_CONTROL;
+    else if (scout.page == SCOUT_REMOTE_ID) kind = CYD_SIGNAL_REMOTE_ID;
+    else for (unsigned k = CYD_SIGNAL_ANALOG; k <= CYD_SIGNAL_REMOTE_ID && kind == CYD_SIGNAL_NONE; ++k)
+        if (hz[k]) kind = (cyd_signal_t)k;
+    cyd_indicator_signal(kind, hz[kind]);
+}
+
 static void cyd_ui_step(void) {
     if (!scout.up) return;
     int64_t now = esp_timer_get_time();
@@ -2628,6 +2948,7 @@ static void cyd_ui_step(void) {
     }
     scout_input();
     scout_log_checkpoint(now);
+    scout_indicator_update(now);
     if (scout.tuner_open) {
         if (scout_wallpaper_visible() && cyd_frame_ready() && cyd_wallpaper_update(now)) scout.dirty = true;
         if (scout.dirty) scout_draw_tuner();
@@ -2668,7 +2989,6 @@ static void cyd_ui_step(void) {
         return;
     }
     if (scout.page!=SCOUT_SCAN_PAGE) {
-        cyd_indicator_rate(0);
         if (scout.dirty) scout_draw_settings();
         return;
     }

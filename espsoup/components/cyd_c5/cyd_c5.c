@@ -30,7 +30,7 @@ static uint16_t *frame_buf;
 static bool frame_open;
 static bool bus_up;
 static bool bl_on;
-static bool display_landscape;
+static bool display_landscape, display_flipped;
 
 typedef struct { int16_t a0, a1, b0, b1; uint8_t swap, valid; } cyd_cal_t;
 static cyd_cal_t cal;
@@ -58,7 +58,7 @@ static esp_err_t bus_open(void) {
     };
     if ((e = spi_bus_add_device(SPI2_HOST, &tp, &tp_dev)) != ESP_OK) return e;
     bus_up = true;
-#if !CONFIG_CYD_C5_TOUCH
+#if !CONFIG_CYD_C5_TOUCH && CYD_PIN_TP_CS >= 0
     /* No MISO: coordinates are unreadable, but a write-only "power down,
      * pen interrupt on" command (PD1:0 = 00) arms TP_IRQ for cyd_touch_down(). */
     spi_transaction_t arm = { .length = 24, .flags = SPI_TRANS_USE_TXDATA, .tx_data = {0x90, 0, 0} };
@@ -72,7 +72,11 @@ static esp_err_t bus_open(void) {
     return ESP_OK;
 }
 
+#if CYD_PIN_TP_IRQ >= 0
 bool cyd_touch_down(void) { return gpio_get_level(CYD_PIN_TP_IRQ) == 0; }
+#else
+bool cyd_touch_down(void) { return false; }   /* board without a touch panel */
+#endif
 
 static void plain_out(int pin, int level) {
     gpio_reset_pin(pin);
@@ -82,7 +86,9 @@ static void plain_out(int pin, int level) {
 
 static void ctl_pins(void) {
     plain_out(CYD_PIN_LCD_DC, 1);
+#if CYD_PIN_TP_CS >= 0
     plain_out(CYD_PIN_TP_CS, 1);
+#endif
     plain_out(CYD_PIN_SD_CS, 1);
     gpio_set_direction(CYD_PIN_BL, GPIO_MODE_OUTPUT);
 }
@@ -113,27 +119,35 @@ static void lcd_cmd(uint8_t c, const uint8_t *data, int n) {
 }
 
 bool cyd_landscape(void) { return display_landscape; }
+bool cyd_flipped(void) { return display_flipped; }
 
 static void lcd_orientation(void) {
-    const uint8_t madctl = display_landscape ? 0xA0 : 0x00;
+    /* MADCTL MY/MX/MV: portrait 00, landscape A0 (MV MY); a 180-degree turn toggles MX and MY. */
+    const uint8_t madctl = display_landscape ? (display_flipped ? 0x60 : 0xA0) : (display_flipped ? 0xC0 : 0x00);
     lcd_cmd(0x36, &madctl, 1);
 }
 
-void cyd_set_landscape(bool landscape) {
-    if (display_landscape == landscape) return;
+void cyd_set_orientation(bool landscape, bool flipped) {
+    if (display_landscape == landscape && display_flipped == flipped) return;
     display_landscape = landscape;
+    display_flipped = flipped;
     lcd_orientation();
     nvs_handle_t h;
     esp_err_t err = nvs_open("cyd", NVS_READWRITE, &h);
     if (err == ESP_OK) {
         err = nvs_set_u8(h, "landscape", landscape);
+        if (err == ESP_OK) err = nvs_set_u8(h, "flip", flipped);
         if (err == ESP_OK) err = nvs_commit(h);
         nvs_close(h);
     }
     if (err != ESP_OK) printf("SCOUT display preference save failed: %d\n", (int)err);
 }
+void cyd_set_landscape(bool landscape) { cyd_set_orientation(landscape, display_flipped); }
 
 static void lcd_window(int x, int y, int w, int h) {
+    /* A narrower panel sits CYD_LCD_X_GAP columns into the controller's RAM;
+     * in landscape (MV) that axis becomes the row address. */
+    if (display_landscape) y += CYD_LCD_X_GAP; else x += CYD_LCD_X_GAP;
     uint8_t ca[4] = { x >> 8, x & 255, (x + w - 1) >> 8, (x + w - 1) & 255 };
     uint8_t ra[4] = { y >> 8, y & 255, (y + h - 1) >> 8, (y + h - 1) & 255 };
     lcd_cmd(0x2A, ca, 4);
@@ -300,7 +314,8 @@ static bool tp_raw(int *rx, int *ry) {
 
 /* Keep landscape calibration in its original coordinate system. */
 static void touch_display_point(int *x, int *y) {
-    if (display_landscape) {
+    /* Landscape calibration is mirrored; a flipped panel mirrors once more. */
+    if (display_landscape != display_flipped) {
         *x = cyd_width() - 1 - *x;
         *y = cyd_height() - 1 - *y;
     }
@@ -401,7 +416,13 @@ esp_err_t cyd_init_with_bus_hook(void (*setup)(void)) {
     esp_err_t e = bus_open();
     if (e != ESP_OK) return e;
     if (setup) setup();
-    lcd_cmd(0x01, NULL, 0);                  /* SWRESET (RST is tied to EN) */
+#if CYD_PIN_LCD_RST >= 0
+    plain_out(CYD_PIN_LCD_RST, 0);           /* hardware reset, then SWRESET as on the CYD */
+    vTaskDelay(pdMS_TO_TICKS(10));
+    gpio_set_level(CYD_PIN_LCD_RST, 1);
+    vTaskDelay(pdMS_TO_TICKS(120));
+#endif
+    lcd_cmd(0x01, NULL, 0);                  /* SWRESET (RST is tied to EN on the CYD) */
     vTaskDelay(pdMS_TO_TICKS(150));
     lcd_cmd(0x11, NULL, 0);                  /* SLPOUT */
     vTaskDelay(pdMS_TO_TICKS(120));
@@ -409,12 +430,14 @@ esp_err_t cyd_init_with_bus_hook(void (*setup)(void)) {
     if (nvs_open("cyd", NVS_READONLY, &h) == ESP_OK) {
         uint8_t saved = 0;
         display_landscape = nvs_get_u8(h, "landscape", &saved) == ESP_OK && saved == 1;
+        display_flipped = nvs_get_u8(h, "flip", &saved) == ESP_OK && saved == 1;
         nvs_close(h);
     }
     static const uint8_t colmod = 0x55;
     lcd_cmd(0x3A, &colmod, 1);               /* 16 bit/px */
     lcd_orientation();
-    lcd_cmd(0x20, NULL, 0);                  /* INVOFF: RockBase panel (TFT_INVERSION_OFF) */
+    /* INVOFF for the RockBase panel (TFT_INVERSION_OFF); INVON for IPS panels. */
+    lcd_cmd(CYD_LCD_INVERT ? 0x21 : 0x20, NULL, 0);
     lcd_cmd(0x13, NULL, 0);                  /* NORON */
     cyd_fill(0, 0, cyd_width(), cyd_height(), CYD_BLACK);
     lcd_cmd(0x29, NULL, 0);                  /* DISPON */

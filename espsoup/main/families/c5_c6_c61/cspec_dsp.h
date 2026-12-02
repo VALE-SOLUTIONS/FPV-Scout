@@ -26,7 +26,9 @@
  * (mode max) instead of ~115 with the 0.4.0 radix-2 code; closer to a
  * double-precision FFT as well (host test dsp/cstest.c). */
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #define CS_NMAX 256u
 #define CS_FOLD 7u        /* u32 partial sums: 7 x |X|^2 (<= 2^29 + eps) < 2^32 */
@@ -37,20 +39,42 @@
 /* radix-8 first stage per k: window at k + p*n/8 and W_n^{mk} (m = 1..7) as Q30
  * for mulh (the windowed samples run at 4x scale through this stage) */
 typedef struct { int16_t w[8]; int32_t cs[14]; } cs_k8_t;
-static cs_k8_t cs_k8[32];
 static int16_t cs_tab[CS_W4K * 4 + 6 * 8];       /* radix-4 first stage (n = 16) or middle-stage twiddles */
-static uint16_t cs_hpos[CS_NMAX];                /* host bin -> FFT output position */
 static unsigned cs_n;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_LCD147
+/* No PSRAM: static data must end below the RF dump bank (sram_guard.ld), so these
+ * continuous-spectrum tables (~3.2 KB) are one heap block, made by the first cs_init(). */
+#define CS_ON_HEAP 1
+static cs_k8_t *cs_k8;                           /* [32] */
+static uint16_t *cs_hpos;                        /* [CS_NMAX] host bin -> FFT output position */
+static int16_t *cs_lt;                           /* [65] 30103 * log2(1 + j/64) */
+static uint8_t *cs_lg8;                          /* [256] floor(log2(j)) */
+#else
+static cs_k8_t cs_k8[32];
+static uint16_t cs_hpos[CS_NMAX];                /* host bin -> FFT output position */
 static int16_t cs_lt[65];                        /* 30103 * log2(1 + j/64) */
 static uint8_t cs_lg8[256];                      /* floor(log2(j)) */
+#endif
 
 static void cs_twid(int16_t *t, unsigned L, unsigned m, unsigned k) {
     unsigned i = (m * k * (1024 / L)) & 1023;
     t[0] = i ? sin_tab[(i + 256) & 1023] : 16384; t[1] = (int16_t)-sin_tab[i];
 }
-static void cs_init(unsigned n) {
+/* False only when the heap-allocated tables (CS_ON_HEAP) cannot be allocated. */
+static bool cs_init(unsigned n) {
     dsp_init_tables();                           /* sin_tab: window + Q14 twiddles */
-    if (cs_n == n) return;
+#if CS_ON_HEAP
+    if (!cs_k8) {
+        /* Largest alignment first: int32 (cs_k8), then u16, i16, u8. */
+        uint8_t *block = malloc(32 * sizeof(cs_k8_t) + CS_NMAX * 2 + 65 * 2 + 256);
+        if (!block) return false;
+        cs_k8 = (cs_k8_t *)block;
+        cs_hpos = (uint16_t *)(block + 32 * sizeof(cs_k8_t));
+        cs_lt = (int16_t *)(cs_hpos + CS_NMAX);
+        cs_lg8 = (uint8_t *)(cs_lt + 65);
+    }
+#endif
+    if (cs_n == n) return true;
     for (unsigned j = 0; j <= 64; j++) cs_lt[j] = (int16_t)lroundf(30103.0f * log2f(1 + j / 64.0f));
     for (unsigned j = 1; j < 256; j++) { unsigned e = 0; while ((2u << e) <= j) e++; cs_lg8[j] = (uint8_t)e; }
     unsigned rad[3], ns;
@@ -89,6 +113,7 @@ static void cs_init(unsigned n) {
         cs_hpos[(n / 2 + n - f) & (n - 1)] = (uint16_t)p;
     }
     cs_n = n;
+    return true;
 }
 
 #define CS_UI(v) (((int32_t)((v) << 22)) >> 22)

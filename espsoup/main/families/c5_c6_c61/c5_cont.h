@@ -306,7 +306,7 @@ static void CS_ATTR cs_line(const uint32_t *w, unsigned nfft, unsigned navg, uns
     }
 }
 static bool cspec_run(unsigned div, unsigned nfft, unsigned navg, unsigned mode, unsigned stride) {
-    cs_init(nfft);
+    if (!cs_init(nfft)) { reply("ERR cspec_memory\n"); return false; }
     unsigned sh = nfft > 64 ? __builtin_ctz(nfft) - 6 : 0;
     unsigned bpp = mode == 2 ? 2 : 1, per_line = nfft * navg * stride, words = CONT_WORDS;
     bool ring = false; int32_t *x = NULL; uint64_t *acc = NULL; uint32_t *mx, *a32; uint8_t *fb = NULL; uint32_t *cbuf = NULL;
@@ -531,7 +531,7 @@ static bool cont_command(const char *line) {
         uint64_t *acc = heap_caps_malloc(bn * 16, MALLOC_CAP_8BIT); uint8_t *o = heap_caps_malloc(2 * bn, MALLOC_CAP_8BIT);
         if (!w || !x || !acc || !o) { free(w); free(x); free(acc); free(o); reply("ERR mem\n"); return true; }
         uint32_t *mx = (uint32_t *)(acc + bn), *a32 = mx + bn;
-        dsp_init_tables(); cs_init(bn);
+        if (!cs_init(bn)) { free(w); free(x); free(acc); free(o); reply("ERR mem\n"); return true; }
         memcpy(w, DUMP_BUF, ns * 4);
         uint32_t f = 0, c0 = esp_cpu_get_cycle_count();
         for (unsigned r = 0; r < 4; r++) cs_line(w, bn, ba, 1, bm, sh, x, acc, a32, mx, o, &f);
@@ -556,7 +556,8 @@ static bool cont_command(const char *line) {
         uint8_t *o = heap_caps_malloc(lines * bn * bpp, MALLOC_CAP_8BIT);
         if (!x || !acc || !o) { free(x); free(acc); free(o); reply("ERR mem\n"); return true; }
         uint32_t *mx = (uint32_t *)(acc + bn), *a32 = mx + bn, f = 0, el;
-        dsp_init_tables(); cs_init(bn); prepare_rx();
+        if (!cs_init(bn)) { free(x); free(acc); free(o); reply("ERR mem\n"); return true; }
+        prepare_rx();
         const char *err = fast_capture(ns, rate, &el);
         if (!err) {
             for (unsigned l = 0; l < lines; l++) cs_line(DUMP_BUF + l * per_line, bn, ba, 1, bm, sh, x, acc, a32, mx, o + l * bn * bpp, &f);

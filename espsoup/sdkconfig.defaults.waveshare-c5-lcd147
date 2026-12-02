@@ -1,0 +1,19 @@
+# Waveshare ESP32-C5-LCD-1.47 (ESP32-C5HF4: 4 MB in-package flash, no PSRAM, 172x320 ST7789, no touch).
+# Layer after sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.cyd-c5.
+CONFIG_CYD_C5_BOARD_WAVESHARE_LCD147=y
+# CONFIG_CYD_C5_TOUCH is not set
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# No PSRAM: the Bluetooth host and buffers live in internal RAM.
+# CONFIG_SPIRAM is not set
+# CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL is not set
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_INTERNAL=y
+# Without PSRAM the Wi-Fi stack's static data (16.5 KB on the XIAO) is internal and ran 3.2 KB into the
+# RF dump bank (sram_guard.ld). The scanner only uses receive-only promiscuous mode, so drop station/AP features.
+# CONFIG_ESP_WIFI_SOFTAP_SUPPORT is not set
+# CONFIG_ESP_WIFI_ENABLE_WPA3_SAE is not set
+# CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_STA is not set
+# CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT is not set
+# CONFIG_ESP_WIFI_GMAC_SUPPORT is not set
+# CONFIG_ESP_WIFI_BSS_MAX_IDLE_SUPPORT is not set
+# GPIO12 is a radio capture pad on this board, so the burst UART0 bridge (11/12) is off.
+# CONFIG_ESP_SDR_UART_ENABLED is not set

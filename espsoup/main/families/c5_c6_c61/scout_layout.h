@@ -5,11 +5,16 @@
 #define SCOUT_SPEC_Y 38
 #define SCOUT_SPEC_W (CYD_W - 24)
 #define SCOUT_SPEC_H 27
-#define SCOUT_VIDEO_W cyd_width()
+/* 172-px panels: narrow in portrait (172 x 320), short in landscape (320 x 172). */
+#define SCOUT_NARROW (CYD_W < 200 && !cyd_landscape())
+#define SCOUT_SHORT (CYD_W < 200 && cyd_landscape())
 #define SCOUT_MAX_VIDEO_H 180
-#define SCOUT_VIDEO_H (cyd_landscape() ? 118 : SCOUT_MAX_VIDEO_H)
-#define SCOUT_VIDEO_X 0
-#define SCOUT_VIDEO_Y (cyd_landscape() ? 82 : 100)
+/* Video keeps analog's 4:3: 240 x 180 on the CYD, 172 x 129 narrow, and 176 x 132 short
+ * (centred under the 40-px top bar; the scan graph and buttons give way to it). */
+#define SCOUT_VIDEO_W (SCOUT_SHORT ? 176 : cyd_width())
+#define SCOUT_VIDEO_H (SCOUT_SHORT ? 132 : cyd_landscape() ? 118 : CYD_W < 200 ? CYD_W * 3 / 4 : SCOUT_MAX_VIDEO_H)
+#define SCOUT_VIDEO_X (SCOUT_SHORT ? (cyd_width() - 176) / 2 : 0)
+#define SCOUT_VIDEO_Y (SCOUT_SHORT ? 40 : cyd_landscape() ? 82 : 100)
 #define SCOUT_BUTTON_Y (cyd_height() - 36)
 #define SCOUT_BUTTON_H 32
 #define SCOUT_ARROW_W(landscape) ((landscape) ? 32 : 24)
@@ -32,4 +37,5 @@
 #define SCOUT_CAL_ROW_PITCH 37
 #define SCOUT_LOG_ROW_Y 66
 #define SCOUT_LOG_ROW_H 36
-#define SCOUT_LOG_ROWS(height) (((height) - SCOUT_LOG_ROW_Y - 52) / SCOUT_LOG_ROW_H)
+/* A short screen (172 px) drops the bottom buttons to fit two rows. */
+#define SCOUT_LOG_ROWS(height) (((height) - SCOUT_LOG_ROW_Y - ((height) < 200 ? 4 : 52)) / SCOUT_LOG_ROW_H)

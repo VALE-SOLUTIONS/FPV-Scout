@@ -40,7 +40,11 @@
 /* Default pads: header pads on the ESP32-C5-DevKitC-1 and the XIAO ESP32-C5 (not USB 13/14, flash/PSRAM 15-22,
  * UART0 11/12, RGB LED 27, BOOT 28).  Measured loopback consistency (same DIAG signal on all lines):
  * GPIO 0-10, 23, 24 agree 100 %, GPIO 25 only 98.2 %, GPIO 26 94.8 % -> not used.  PPINS changes them. */
-#if CONFIG_ESPSOUP_CYD_UI
+#if CONFIG_ESPSOUP_CYD_UI && CONFIG_CYD_C5_BOARD_WAVESHARE_LCD147
+/* Waveshare ESP32-C5-LCD-1.47: 6/7/23/24/26 LCD, 10 backlight, 8 WS2812.  TF CS 4 / MISO 5 as on the CYD;
+ * 2 and 12 (UART0 RX; the burst UART bridge is off on this board) were not in the loopback measurement above. */
+static int8_t pc_pins[8] = {0, 1, 2, 3, 4, 5, 9, 12};
+#elif CONFIG_ESPSOUP_CYD_UI
 /* RockBase NM-CYD-C5: 7 (SPI MOSI) and 23 (LCD CS) belong to the display.  Use pads the UI never drives
  * through a peripheral: 0, 3, header 4/5/8/9 (GPS / I2C connectors - leave nothing driving them during a
  * PARLIO run), touch CS 1 and SD CS 10 (plain GPIOs; toggling them without SCK clocks is harmless). */
