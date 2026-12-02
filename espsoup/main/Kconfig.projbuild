@@ -8,6 +8,11 @@ config SCOUT_HEADLESS
     depends on IDF_TARGET_ESP32C5
     default n
 
+config SCOUT_HEADLESS_WS2812
+    bool "Headless: four external WS2812 LEDs on IO0 instead of the onboard LED (IO23)"
+    depends on SCOUT_HEADLESS
+    default n
+
 menu "FPVScout S3-C5 UART link"
     config SCOUT_LINK_TX
         int "UART1 TX GPIO"

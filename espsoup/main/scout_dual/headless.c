@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Headless FPV Scout for the NiceMCU ESP32-C5 Mini: 5.8 GHz sweep -> 4 WS2812 LEDs + buzzer.
+ * Headless FPV Scout for the NiceMCU ESP32-C5 Mini: 5.8 GHz sweep -> onboard LED (or 4 WS2812 LEDs) + buzzer.
  * Mouse-wheel encoder sets the alert threshold, the click switch mutes, holding it shows the battery.
  * Receive-only: the radio is never asked to transmit (no association, no probes, no ESP-NOW). */
 #include "scout_dual.h"
@@ -22,8 +22,13 @@
 #define PIN_ENC_B 8
 #define PIN_CLICK 5
 #define PIN_CLICK_GROUND 7
+#if CONFIG_SCOUT_HEADLESS_WS2812
 #define PIN_LED 0        /* JHEMCU LED (WS2812 data) */
-#define PIN_BUZZER 1     /* N-MOSFET gate; drain to JHEMCU BZ- */
+#else
+#define PIN_LED 23       /* the board's user LED */
+#define LED_ON 1         /* shortcut: polarity not confirmed on the board; flip if idle shows a dark blink on a lit LED */
+#endif
+#define PIN_BUZZER 1     /* JHEMCU BZ- direct, board powered from 3v3: open drain, low = sound */
 
 #define LEDS 4
 #define FRAME_SYMBOLS (24*LEDS+1)
@@ -36,6 +41,7 @@
 static atomic_uint contrast_now, threshold_now = HL_THRESHOLD_DEFAULT;
 static atomic_int_least64_t swept_at;
 static atomic_bool muted, settings_dirty;
+#if CONFIG_SCOUT_HEADLESS_WS2812
 static rmt_channel_handle_t led_channel;
 static rmt_encoder_handle_t led_encoder;
 static rmt_symbol_word_t *frame;
@@ -55,12 +61,13 @@ static void show(const uint32_t rgb[LEDS]) {
     if (rmt_transmit(led_channel, led_encoder, frame, FRAME_SYMBOLS * sizeof(*frame), &cfg) == ESP_OK)
         memcpy(shown, rgb, sizeof(shown));
 }
+#endif
 
 /* 1 kHz: inputs, buzzer clicks and the LED picture. Dim colours: these sit next to your eyes. */
 static void tick(void *unused) {
     (void)unused;
     static hl_encoder_t encoder;
-    static int64_t pressed_at, overlay_until, battery_until, click_off, next_click, beat_at;
+    static int64_t pressed_at, overlay_until, battery_until, click_off, flash_off, next_click, beat_at;
     static bool was_down, held;
     static uint32_t overlay_rgb;
     const int64_t now = esp_timer_get_time();
@@ -84,9 +91,26 @@ static void tick(void *unused) {
 
     unsigned contrast = now - atomic_load(&swept_at) < STALE_US ? atomic_load(&contrast_now) : 0;
     unsigned rate = hl_click_rate(contrast, threshold);
-    if (rate && now >= next_click) { next_click = now + 1000000 / rate; beep = beep || !atomic_load(&muted); }
+    if (rate && now >= next_click) { next_click = now + 1000000 / rate; flash_off = now + 2*CLICK_US; beep = beep || !atomic_load(&muted); }
     if (beep) click_off = now + CLICK_US;
-    gpio_set_level(PIN_BUZZER, now < click_off);
+    gpio_set_level(PIN_BUZZER, now >= click_off);   /* open drain: low sinks the buzzer */
+    bool low = scout_battery_valid(&scout_battery, now) && scout_battery.millivolts < HL_BATTERY_LOW_MV;
+    if (now - beat_at >= 3000000) beat_at = now;
+#if !CONFIG_SCOUT_HEADLESS_WS2812
+    /* One LED: battery as n blinks, any setting change lit solid, a flash per signal click, else a heartbeat
+     * (double when the battery is low). */
+    bool lit;
+    if (now < battery_until) {
+        unsigned n = hl_battery_leds(scout_battery_valid(&scout_battery, now) ? scout_battery.millivolts : 0);
+        int64_t phase = (now - (battery_until - 2*OVERLAY_US)) / 300000;
+        lit = phase < 2*(int64_t)n && !(phase & 1);
+    } else if (now < overlay_until) lit = true;
+    else if (contrast >= threshold) lit = now < flash_off;
+    else lit = now - beat_at < 40000 || (low && now - beat_at >= 200000 && now - beat_at < 240000);
+    gpio_set_level(PIN_LED, lit ? LED_ON : !LED_ON);
+    (void)overlay_rgb;
+#else
+    (void)flash_off;
 
     uint32_t rgb[LEDS] = {0};
     if (now < battery_until) {
@@ -100,11 +124,10 @@ static void tick(void *unused) {
         for (unsigned i = 0, n = hl_bar(contrast, threshold); i < n; i++) rgb[i] = ramp[i];
     } else {
         /* Alive: one short blink every 3 s, red on the last LED when the battery is low. */
-        if (now - beat_at >= 3000000) beat_at = now;
-        bool low = scout_battery_valid(&scout_battery, now) && scout_battery.millivolts < HL_BATTERY_LOW_MV;
         if (now - beat_at < 40000) rgb[low ? LEDS - 1 : 0] = low ? 0x180000 : atomic_load(&muted) ? 0x080010 : 0x000c00;
     }
     show(rgb);
+#endif
 }
 
 static void load_settings(void) {
@@ -126,12 +149,20 @@ static void save_settings(void) {
 static esp_err_t io_init(void) {
     const gpio_config_t inputs = {.pin_bit_mask = 1ull<<PIN_ENC_A | 1ull<<PIN_ENC_B | 1ull<<PIN_CLICK,
         .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
-    const gpio_config_t outputs = {.pin_bit_mask = 1ull<<PIN_ENC_COMMON | 1ull<<PIN_CLICK_GROUND | 1ull<<PIN_BUZZER,
-        .mode = GPIO_MODE_OUTPUT};
+    const gpio_config_t outputs = {.pin_bit_mask = 1ull<<PIN_ENC_COMMON | 1ull<<PIN_CLICK_GROUND
+#if !CONFIG_SCOUT_HEADLESS_WS2812
+        | 1ull<<PIN_LED
+#endif
+        , .mode = GPIO_MODE_OUTPUT};
+    const gpio_config_t buzzer = {.pin_bit_mask = 1ull<<PIN_BUZZER, .mode = GPIO_MODE_OUTPUT_OD};
+    gpio_set_level(PIN_BUZZER, 1);   /* released before it becomes an output */
     esp_err_t err = gpio_config(&inputs);
     if (!err) err = gpio_config(&outputs);
+    if (!err) err = gpio_config(&buzzer);
+    if (!err) err = gpio_set_drive_capability(PIN_BUZZER, GPIO_DRIVE_CAP_3);
     if (err) return err;
-    gpio_set_level(PIN_ENC_COMMON, 0); gpio_set_level(PIN_CLICK_GROUND, 0); gpio_set_level(PIN_BUZZER, 0);
+    gpio_set_level(PIN_ENC_COMMON, 0); gpio_set_level(PIN_CLICK_GROUND, 0);
+#if CONFIG_SCOUT_HEADLESS_WS2812
     /* Heap, not static: static data must end below the RF dump bank (esp32c5_guard.ld). */
     if (!(frame = malloc(FRAME_SYMBOLS * sizeof(*frame)))) return ESP_ERR_NO_MEM;
     const rmt_tx_channel_config_t led = {.gpio_num = PIN_LED, .clk_src = RMT_CLK_SRC_DEFAULT,
@@ -139,6 +170,7 @@ static esp_err_t io_init(void) {
     const rmt_copy_encoder_config_t copy = {};
     if ((err = rmt_new_tx_channel(&led, &led_channel)) || (err = rmt_new_copy_encoder(&copy, &led_encoder)) ||
         (err = rmt_enable(led_channel))) return err;
+#endif
     esp_timer_handle_t timer;
     const esp_timer_create_args_t args = {.callback = tick, .name = "scout_hl", .skip_unhandled_events = true};
     if ((err = esp_timer_create(&args, &timer))) return err;
