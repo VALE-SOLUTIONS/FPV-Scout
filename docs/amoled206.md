@@ -112,6 +112,21 @@ matching 24 kHz rate. Model/runtime caches and preview WAVs are git-excluded.
 
 Following the operator's report of clipped edges, the whole UI now sits inside
 24-pixel outer margins rather than only moving the top status labels. Both
-orientations map touch back into this safe rectangle; the margin is blank
+orientations map touch back into this safe rectangle; the margin carries the same full-screen background
 and ignores touch. Exhaustive viewport tests include all physical pixels,
 margin rejection and logical corner coverage.
+
+
+### Full-panel background refinement
+
+The operator confirmed that the neural voice sounds good and the controls fit
+inside the margins. The outer area now uses the same background color as the
+UI, filling all native 410 x 502 pixels instead of showing black gutters.
+Controls and touch keep their verified inset geometry; the voice is unchanged.
+
+The full-background refinement built and flashed with a verified app hash.
+A native framebuffer check verified every outer-margin pixel matches the UI
+background, with no black gutters. Device UI remained ready with zero raw
+capture errors. The operator confirmed the neural voice sounds good and the
+inset controls fit. Existing Voice On, muted clicks and Warble preferences
+were retained; physical edge-to-edge appearance is for the operator to assess.

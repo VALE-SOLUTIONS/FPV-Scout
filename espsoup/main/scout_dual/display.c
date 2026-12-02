@@ -104,7 +104,8 @@ static uint16_t physical_pixel(unsigned px,unsigned py) {
             color=scout_touch_tint(color,CYD_RGB(64,218,190),shade_alpha);
         return color;
     }
-    if(!scout_panel_inside(px,py))return CYD_BLACK;
+    /* Fill the panel edge-to-edge while controls and touch stay inside the safe area. */
+    if(!scout_panel_inside(px,py))return CYD_RGB(10,14,20);
     px-=PANEL_PADDING;py-=PANEL_PADDING;
     return landscape?status_pixels[(STATUS_HEIGHT-1-px)*VIEW_H+py]:status_pixels[py*VIEW_W+px];
 }
