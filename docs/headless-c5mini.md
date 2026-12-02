@@ -26,7 +26,7 @@ Right: IO15, IO14 (TX), IO12 (RX), IO10, IO9, IO8, IO7, IO6, IO5.
 | Encoder A / common / B | IO10 / IO9 / IO8 | Plugs straight onto three neighbouring pins. The firmware drives IO9 low as the common. |
 | Click switch | IO7 and IO5 | Plugs over IO6. IO7 is driven low as ground; IO5 reads the switch. |
 | JHEMCU +5V / GND | **3v3** / GND | Not vin: BZ− goes straight to a pin, so the board must not see 5 V. |
-| JHEMCU BZ− | IO1 | Direct. Open drain at full drive strength; low sounds the buzzer. |
+| Buzzer − (or JHEMCU BZ−) | IO3 | Direct, active buzzer with + on 3v3. Open drain at full drive strength; low sounds it. |
 | JHEMCU LED | IO0 (optional) | Only with `CONFIG_SCOUT_HEADLESS_WS2812`. The default build uses the board's own LED (IO23). |
 | Battery sense | IO4 | Midpoint of 100 kΩ + 100 kΩ between switched battery + and GND. |
 
@@ -46,9 +46,9 @@ red blink. With IO4 grounded the battery features stay off.
 
 A GPIO can sink about 20–28 mA, enough for a small active buzzer on 3.3 V. If the buzzer is weak
 or the board resets when it clicks, the buzzer draws too much: put an N-MOSFET (AO3400) between
-BZ− and GND, gate on IO1, and invert `PIN_BUZZER` in `headless.c`.
+the buzzer − and GND, gate on IO3, and invert `PIN_BUZZER` in `headless.c`.
 
-IO2, IO3 and the UART pins stay free. The board's own user LED is IO23.
+IO1, IO2 and the UART pins stay free. The board's own user LED is IO23.
 
 ## Controls
 

@@ -28,7 +28,7 @@
 #define PIN_LED 23       /* the board's user LED */
 #define LED_ON 1         /* active high, confirmed on the bench 2026-12-02 */
 #endif
-#define PIN_BUZZER 1     /* JHEMCU BZ- direct, board powered from 3v3: open drain, low = sound */
+#define PIN_BUZZER 3     /* buzzer - (or JHEMCU BZ-) direct, + on 3v3: open drain, low = sound */
 
 #define LEDS 4
 #define FRAME_SYMBOLS (24*LEDS+1)
