@@ -4,7 +4,9 @@ A pocket FPV Scout with no screen. A NiceMCU ESP32-C5 Mini sweeps 5362–5945 MH
 FPV band) and reports the strongest signal above the noise floor on four LEDs and a buzzer.
 Receive-only: the radio never transmits (no association, no probe requests, no ESP-NOW).
 
-Status: builds and passes its host test; not yet run on hardware.
+Status: bench-tested on USB power (2026-12-02): it boots and scans with the onboard LED heartbeat,
+and the wheel ticks an active 9 mm buzzer on IO3. Not yet checked: alerts on a real 5.8 GHz
+transmitter, the click/mute, the battery and the external WS2812 LEDs.
 
 ## Parts
 
