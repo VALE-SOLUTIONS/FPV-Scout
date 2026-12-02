@@ -31,6 +31,8 @@ static void console_poll(void) {
                 else if(!strcmp(line,"LINK HOLD 1"))scout_link_hold=true;
                 else if(!strcmp(line,"LINK HOLD 0"))scout_link_hold=false;
                 else if(!strcmp(line,"LINK OTA"))(void)scout_link_ota_start(true);
+                /* Bench check: the C5 must refuse this unless its BOOT window is open. */
+                else if(!strcmp(line,"LINK OTA UNCONFIRMED"))(void)scout_link_ota_start(false);
                 else if(!strcmp(line,"LINK OTA?"))
                     printf("LINK OTA state=%u error=%u (%s) done=%lu total=%lu window=%u\n",scout_link.ota_state,scout_link.ota_error,
                            link_ota_error_text(scout_link.ota_error),(unsigned long)scout_link.ota_done,(unsigned long)scout_link.ota_total,scout_link.c5_window);
