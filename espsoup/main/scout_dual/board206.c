@@ -10,7 +10,7 @@
 static i2c_master_bus_handle_t bus;
 static i2c_master_dev_handle_t pmu;
 static spi_device_handle_t panel;
-scout_battery_t scout_battery;
+scout_battery_t scout_battery={.percent=-1};
 static int64_t next_battery;
 i2c_master_dev_handle_t board206_device(unsigned address) {
     i2c_master_dev_handle_t dev=NULL;
@@ -70,12 +70,14 @@ void scout_battery_init(void){scout_battery.error=ESP_OK;}
 void scout_battery_poll(int64_t now) {
     if(now<next_battery)return;
     next_battery=now+1000000;
-    uint8_t state,raw[2];
+    uint8_t state,raw[2],percent;
     scout_battery.error=read_pmu(0,&state,1);if(scout_battery.error)return;
 
-    if(!(state&8)){scout_battery.millivolts=0;scout_battery.sampled=0;return;
+    if(!(state&8)){scout_battery.millivolts=0;scout_battery.sampled=0;scout_battery.percent=-1;return;
     }
     scout_battery.error=read_pmu(0x34,raw,2);if(scout_battery.error)return;
 
     scout_battery.millivolts=((raw[0]&31)<<8)|raw[1];scout_battery.sampled=now;
+    /* AXP2101 fuel-gauge estimate, matching XPowersLib getBatteryPercent(). */
+    scout_battery.percent=read_pmu(0xa4,&percent,1)==ESP_OK && percent<=100?percent:-1;
 }

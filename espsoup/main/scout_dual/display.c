@@ -9,6 +9,7 @@
 #if CONFIG_SCOUT_BOARD_AMOLED206
 #include "board206.h"
 #include "voice206.h"
+#include "battery_bar.h"
 #endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -77,21 +78,38 @@ static void status_render(void) {
     touch_feedback_prepare();
     unsigned width=cyd_landscape()?VIEW_H:VIEW_W;char battery[24];int64_t now=esp_timer_get_time();
     bool valid=scout_battery_valid(&scout_battery,now);
-    if(valid)snprintf(battery,sizeof(battery),"BAT %d.%02dV",scout_battery.millivolts/1000,(scout_battery.millivolts%1000)/10);
-    else snprintf(battery,sizeof(battery),"BAT --");
 #if CONFIG_SCOUT_BOARD_AMOLED206
     const cyd_font_t status_font=CYD_FONT_UI;
-    const unsigned status_margin=48;
+    const unsigned status_margin=24;
+    if(valid)snprintf(battery,sizeof(battery),"%d.%02dV",scout_battery.millivolts/1000,(scout_battery.millivolts%1000)/10);
+    else snprintf(battery,sizeof(battery),"--.--V");
+    bool percent_valid=valid && scout_battery.percent>=0 && scout_battery.percent<=100;
+    char percentage[8];
+    if(percent_valid)snprintf(percentage,sizeof(percentage),"%d%%",scout_battery.percent);
+    else snprintf(percentage,sizeof(percentage),"--%%");
+    int battery_x=(width-cyd_label_width(battery,status_font))/2;
+    int bar_x=width-status_margin-BATTERY_BAR_WIDTH;
+    int percent_x=bar_x-5-cyd_label_width(percentage,CYD_FONT_SMALL);
+    uint16_t bar_color=scout_battery.percent<=10?CYD_RED:scout_battery.percent<=20?CYD_YELLOW:CYD_RGB(64,218,190);
+    const char *link=touch_hint[0]?touch_hint:status_live?"C5 online":status_paused?"C5 paused":"C5 waiting";
 #else
     const cyd_font_t status_font=CYD_FONT_SMALL;
     const unsigned status_margin=8;
-#endif
+    if(valid)snprintf(battery,sizeof(battery),"BAT %d.%02dV",scout_battery.millivolts/1000,(scout_battery.millivolts%1000)/10);
+    else snprintf(battery,sizeof(battery),"BAT --");
+    int battery_x=width-status_margin-cyd_label_width(battery,status_font);
     const char *link=status_live?"C5 connected":status_paused?"C5 paused":"C5 waiting";
+#endif
     for(unsigned y=0;y<STATUS_HEIGHT;y++) {
         uint16_t *row=status_pixels+y*width;for(unsigned x=0;x<width;x++)row[x]=CYD_RGB(10,14,20);
-        cyd_label_overlay_row(row,0,y,width,width-status_margin-cyd_label_width(battery,status_font),2,battery,valid && scout_battery.millivolts<3400?CYD_RED:CYD_WHITE,status_font);
+        cyd_label_overlay_row(row,0,y,width,battery_x,2,battery,valid && scout_battery.millivolts<3400?CYD_RED:CYD_WHITE,status_font);
         cyd_label_overlay_row(row,0,y,width,status_margin,2,link,status_live?CYD_GREEN:status_paused?CYD_YELLOW:CYD_RED,status_font);
+#if CONFIG_SCOUT_BOARD_AMOLED206
+        cyd_label_overlay_row(row,0,y,width,percent_x,4,percentage,CYD_WHITE,CYD_FONT_SMALL);
+        scout_battery_bar_row(row,width,y,bar_x,scout_battery.percent,percent_valid,CYD_GREY,bar_color);
+#else
         cyd_label_overlay_row(row,0,y,width,width/2-16,2,touch_hint,CYD_RGB(64,218,190),CYD_FONT_SMALL);
+#endif
     }
 }
 static uint16_t physical_pixel(unsigned px,unsigned py) {

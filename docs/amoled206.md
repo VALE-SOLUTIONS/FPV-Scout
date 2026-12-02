@@ -130,3 +130,25 @@ background, with no black gutters. Device UI remained ready with zero raw
 capture errors. The operator confirmed the neural voice sounds good and the
 inset controls fit. Existing Voice On, muted clicks and Warble preferences
 were retained; physical edge-to-edge appearance is for the operator to assess.
+
+
+### Centered voltage and percentage bar
+
+The all-page status strip now centers battery voltage and places a graphical
+battery-fill bar and percentage at the top right, with C5 state at the left.
+Touch hints temporarily use the left label so they cannot cover the voltage.
+The AXP2101 register 0xA4 supplies the estimated charge percentage, matching
+XPowersLib getBatteryPercent(); it is not inferred from battery voltage.
+Missing/stale battery data, gauge-read errors or out-of-range percentages show
+`--%` with an unfilled outline. The PMU percentage is an estimate, not a
+capacity calibration or external measurement.
+
+Host tests passed for 0-100% fill, invalid/missing percentages and clipped
+render bounds, plus the shared battery/link/audio suite. The new firmware
+flashed with a verified hash and reported battery 4.133 V, estimated 100%,
+UI ready and zero raw capture errors. The native framebuffer confirmed the
+centered voltage and right battery bar fit without overlapping other labels.
+
+Prebuilt board-only images are in `firmware/amoled206`. Their checksums and
+flasher arguments are included. Personal wallpaper files, model/runtime
+caches, raw capture data and the private original-flash backup are excluded.

@@ -299,7 +299,13 @@ void scout_display_command(const char *line) {
         unsigned map[]={SCOUT_MENU,SCOUT_SPECTRUM,SCOUT_SPECTRUM,SCOUT_CONTROL,SCOUT_REMOTE_ID,SCOUT_SIGNAL_LOG,SCOUT_SETTINGS,SCOUT_SIGNAL_LOG,SCOUT_SETTINGS,SCOUT_SCAN_PAGE,SCOUT_SPECTRUM,SCOUT_BENCH,SCOUT_SIGNAL_CAL,SCOUT_SETTINGS};
         scout_open_page(map[page]);if(page==UI_LINK || page==UI_AUDIO)port_open_device(page);
     } else if(!strcmp(line,"UI REBOOT")){scout_log_store(&scout_log);esp_restart();}
-    else if(!strcmp(line,"UI BATTERY")){printf("BATTERY mv=%d error=%d valid=%u\n",scout_battery.millivolts,scout_battery.error,scout_battery_valid(&scout_battery,esp_timer_get_time()));}
+    else if(!strcmp(line,"UI BATTERY")){
+#if CONFIG_SCOUT_BOARD_AMOLED206
+        printf("BATTERY mv=%d error=%d valid=%u percent=%d\n",scout_battery.millivolts,scout_battery.error,scout_battery_valid(&scout_battery,esp_timer_get_time()),scout_battery.percent);
+#else
+        printf("BATTERY mv=%d error=%d valid=%u\n",scout_battery.millivolts,scout_battery.error,scout_battery_valid(&scout_battery,esp_timer_get_time()));
+#endif
+    }
     else if(!strcmp(line,"UI FRAME")) {
         printf("SCOUT_FRAME %d %d\n",PANEL_W,PANEL_H);fflush(stdout);status_render();
         uint16_t row[PANEL_W];for(unsigned y=0;y<PANEL_H;y++){for(unsigned x=0;x<PANEL_W;x++)row[x]=physical_pixel(x,y);fwrite(row,2,PANEL_W,stdout);}fflush(stdout);return;
