@@ -1114,7 +1114,7 @@ static void scout_draw_scan_plot(void) {
     else scout_spectrum_draw(SCOUT_SPEC_H, "Sweep");
     scout.scan_plot_dirty = false;
 }
-#ifdef SCOUT_RUST_CORE
+#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
 static bool scout_cal_analog_sync(unsigned mhz) {
     const unsigned saved_freq = frequency_mhz, saved_mode = rx_channel_mode;
     const int saved_filter = rx_analog_filter;
@@ -1215,7 +1215,7 @@ static void scout_spectrum_step(int64_t now) {
         }
     } else if (!err) {
         scout_spectrum_add(scout.spectrum_work,centre,spec_bins);
-#ifdef SCOUT_RUST_CORE
+#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
         scout_rf_probe(centre);
 #endif
     }
@@ -1869,7 +1869,11 @@ static void scout_draw_all(int64_t now) {
         scout_pill(16,y,width-32,row_h,card,labels,sizeof(labels)/sizeof(labels[0]));
     }
     if (SCOUT_TOUCH) {   /* the tool buttons only answer to touch */
+#ifdef SCOUT_S3_PORT
+    const char *const tools[] = {"Spectrum", "Settings", "Signal Log", "Sound"};
+#else
     const char *const tools[] = {"Spectrum", "Settings", "Signal Log", "Composite"};
+#endif
     const int w = width / 2 - 22, h = SCOUT_MENU_TOOL_H(landscape);
     for (unsigned i = 0; i < sizeof(tools)/sizeof(tools[0]); ++i) {
         const int x = i % 2 ? width / 2 + 6 : 16;
@@ -2626,7 +2630,7 @@ static void scout_spectrum_page_step(int64_t now) {
     if (scout.dirty || updated) scout_draw_spectrum_page(now);
 }
 
-#ifdef SCOUT_RUST_CORE
+#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
 static void scout_control_measure(scout_control_reading_t *signal, scout_rf_quality_t quality) {
     const uint64_t full_scale = 2u * 512u * 512u;
     const uint32_t power = quality.power ? quality.power : 1;
@@ -2714,7 +2718,7 @@ static void scout_control_step(int64_t now) {
     if (scout.page == SCOUT_CONTROL && now - scout.spectrum_tick >= 150000) {
         updated = scout_update_spectrum(now);
     }
-#ifdef SCOUT_RUST_CORE
+#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
     else scout_control_capture(now);
 #endif
     if (c->elrs_hops >= 2 && c->elrs_at == now) scout_log_record(SCOUT_LOG_ELRS, 0, c->elrs.dbfs, now);
@@ -2784,7 +2788,7 @@ static bool scout_cal_check_reference(int64_t now) {
         break;
     }
     case SCOUT_CAL_CONTROL: {
-#ifdef SCOUT_RUST_CORE
+#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
         scout_control_capture(now);
 #endif
         const scout_control_t *c = &scout.control;
@@ -2870,7 +2874,7 @@ static void scout_all_step(int64_t now) {
         break;
     case SCOUT_ALL_CONTROL:
         scout_control_step(now);
-#ifdef SCOUT_RUST_CORE
+#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
         if (scout.control.step) break;
 #endif
         scout_rid_start();
