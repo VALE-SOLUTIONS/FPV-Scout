@@ -200,11 +200,13 @@ static bool opt_acquire(unsigned n, unsigned div, const uint32_t **words, unsign
     return true;
 }
 
-static char hm_buf[400]; static int hm_len;
+/* HEAPMAP? text, on the command's stack: static data must stay below the RF dump bank. */
+typedef struct { char buf[400]; int len; } hm_text_t;
 static bool hm_walk(walker_heap_into_t hi, walker_block_info_t b, void *u) {
-    (void)hi; (void)u;
-    if (!b.used && b.size >= 1024 && hm_len < (int)sizeof(hm_buf) - 24)
-        hm_len += snprintf(hm_buf + hm_len, sizeof(hm_buf) - hm_len, " %08x:%u", (unsigned)(uintptr_t)b.ptr, (unsigned)b.size);
+    (void)hi;
+    hm_text_t *t = u;   /* heap_caps_walk calls back synchronously on this task */
+    if (!b.used && b.size >= 1024 && t->len < (int)sizeof(t->buf) - 24)
+        t->len += snprintf(t->buf + t->len, sizeof(t->buf) - t->len, " %08x:%u", (unsigned)(uintptr_t)b.ptr, (unsigned)b.size);
     return true;
 }
 
@@ -227,9 +229,10 @@ static bool engine_command(const char *line) {
                              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)); reply(h); return true;
     }
     if (!strcmp(line, "HEAPMAP?")) {   /* free heap blocks >= 1 KiB: addr:size */
-        hm_len = snprintf(hm_buf, sizeof(hm_buf), "HEAPMAP");
-        heap_caps_walk(MALLOC_CAP_8BIT, hm_walk, NULL);
-        snprintf(hm_buf + hm_len, sizeof(hm_buf) - hm_len, "\n"); reply(hm_buf); return true;
+        hm_text_t t;
+        t.len = snprintf(t.buf, sizeof(t.buf), "HEAPMAP");
+        heap_caps_walk(MALLOC_CAP_8BIT, hm_walk, &t);
+        snprintf(t.buf + t.len, sizeof(t.buf) - t.len, "\n"); reply(t.buf); return true;
     }
     if (sscanf(line, "IDLETEST %u %c", &n, &extra) == 1 && n <= 5) {
         /* diagnostic: read the idle half while the writer fills the other one, then again after release */

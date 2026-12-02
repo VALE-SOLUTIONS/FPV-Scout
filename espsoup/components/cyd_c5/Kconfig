@@ -1,7 +1,78 @@
 menu "NM-CYD-C5 display"
 
+    choice CYD_C5_BOARD
+        prompt "Display board"
+        default CYD_C5_BOARD_ROCKBASE
+        help
+            Pins, panel size and offsets of the board the touch-screen UI drives.
+
+        config CYD_C5_BOARD_ROCKBASE
+            bool "RockBase NM-CYD-C5 (2.8\" 240x320, XPT2046 touch)"
+
+        config CYD_C5_BOARD_WAVESHARE_LCD147
+            bool "Waveshare ESP32-C5-LCD-1.47 (172x320, no touch)"
+            help
+                ST7789 IPS panel at a 34-column offset, LCD reset on GPIO26,
+                backlight GPIO10, WS2812 GPIO8, TF card CS GPIO4. No touch panel:
+                the UI stays on the all-signal scanning menu.
+    endchoice
+
+    config CYD_C5_BUZZER_GPIO
+        int "Geiger click output GPIO (-1 = none)"
+        range -1 28
+        default 26 if CYD_C5_BOARD_ROCKBASE
+        default -1
+        help
+            Short pulses on this pin click with each LED flash when sound is
+            on. The RockBase CYD drives its speaker amplifier on GPIO26. The
+            Waveshare board has no speaker: wire a buzzer to a free header pin
+            (not a radio-capture pad 0-5/9/12; TX 11 if the encoder push switch
+            is not used).
+
+    config CYD_C5_SOUND_DEFAULT
+        bool "Geiger clicks on by default"
+        default n
+        help
+            The starting value of the Sound setting. Boards without a reachable
+            Settings page (Waveshare) keep this value.
+
+    config CYD_C5_ENCODER
+        bool "Rotary encoder (wheel) navigation"
+        depends on CYD_C5_BOARD_WAVESHARE_LCD147
+        default y
+        help
+            A quadrature wheel (EC11 / KY-040) with push switch, read by the
+            pulse counter. Turn = previous/next page (Signal Log: scroll the
+            entries); push = the page's main action (Signal Log: back to the
+            menu). Internal pull-ups keep it idle when nothing is connected.
+
+    config CYD_C5_ENCODER_A
+        int "Encoder A (CLK) GPIO"
+        depends on CYD_C5_ENCODER
+        default 15
+
+    config CYD_C5_ENCODER_B
+        int "Encoder B (DT) GPIO"
+        depends on CYD_C5_ENCODER
+        default 27
+
+    config CYD_C5_ENCODER_SW
+        int "Encoder push switch (SW) GPIO"
+        depends on CYD_C5_ENCODER
+        default 11
+
+    config CYD_C5_ENCODER_COUNTS
+        int "Counts per detent"
+        depends on CYD_C5_ENCODER
+        range 1 4
+        default 4
+        help
+            Quadrature edges per click. Most EC11 wheels give 4; use 2 if one
+            click moves two pages.
+
     config CYD_C5_TOUCH
         bool "Use the XPT2046 touch panel (SPI MISO on GPIO2)"
+        depends on CYD_C5_BOARD_ROCKBASE
         default y
         help
             Disable when GPIO2 is needed for something else (C5VRX routes an

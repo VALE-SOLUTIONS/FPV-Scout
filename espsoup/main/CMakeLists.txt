@@ -57,7 +57,7 @@ elseif(IDF_TARGET STREQUAL "esp32c5" OR IDF_TARGET STREQUAL "esp32c6" OR IDF_TAR
         endif()
         # ESPsoup extensions: on-chip temperature sensor, PARLIO RX + GPIO for the
         # gap-free capture path, GDMA (async memcpy) for the gap diagnostics.
-        list(APPEND dependencies esp_driver_tsens esp_driver_parlio esp_driver_gpio esp_driver_dma)
+        list(APPEND dependencies esp_driver_tsens esp_driver_parlio esp_driver_gpio esp_driver_dma esp_driver_pcnt)
         # RockBase NM-CYD-C5 touch-screen UI (CONFIG_ESPSOUP_CYD_UI, sdkconfig.defaults.cyd-c5).
         list(APPEND dependencies cyd_c5 bt)
         list(APPEND sources "families/c5_c6_c61/composite/bench_hw.c")

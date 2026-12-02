@@ -17,34 +17,70 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "esp_err.h"
+#include "sdkconfig.h"
 
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_LCD147
+#define CYD_W 172
+#else
 #define CYD_W 240
+#endif
 #define CYD_H 320
 #define CYD_MAX_W CYD_H
 
 bool cyd_landscape(void);
 void cyd_set_landscape(bool landscape);
+/* Rotated 180 degrees (board mounted the other way up); touch follows. Saved with the orientation. */
+bool cyd_flipped(void);
+void cyd_set_orientation(bool landscape, bool flipped);
 static inline int cyd_width(void) { return cyd_landscape() ? CYD_H : CYD_W; }
 static inline int cyd_height(void) { return cyd_landscape() ? CYD_W : CYD_H; }
 
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_LCD147
+/* Waveshare ESP32-C5-LCD-1.47 (Waveshare's examples: 172x320, X gap 34, IPS). */
+#define CYD_PIN_SCK    7
+#define CYD_PIN_MOSI   6
+#define CYD_PIN_MISO   5      /* TF card only; the LCD has no MISO */
+#define CYD_PIN_LCD_CS 23
+#define CYD_PIN_LCD_DC 24
+#define CYD_PIN_LCD_RST 26
+#define CYD_PIN_BL     10
+#define CYD_PIN_TP_CS  (-1)   /* no touch panel */
+#define CYD_PIN_TP_IRQ (-1)
+#define CYD_PIN_SD_CS  4
+#define CYD_PIN_LED    8      /* WS2812 */
+#define CYD_PIN_BOOT   28
+#define CYD_LCD_X_GAP  34     /* panel columns 34..205 of the ST7789's 240 */
+#define CYD_LCD_INVERT 1
+#else
 #define CYD_PIN_SCK   6
 #define CYD_PIN_MOSI  7
 #define CYD_PIN_MISO  2
 #define CYD_PIN_LCD_CS 23
 #define CYD_PIN_LCD_DC 24
+#define CYD_PIN_LCD_RST (-1)  /* tied to EN */
 #define CYD_PIN_BL    25
 #define CYD_PIN_TP_CS 1
 #define CYD_PIN_TP_IRQ 3
 #define CYD_PIN_SD_CS 10
+#define CYD_PIN_LED   27
 #define CYD_PIN_BOOT  28
+#define CYD_LCD_X_GAP 0
+#define CYD_LCD_INVERT 0
+#endif
 
-/* Onboard red indicator: 0=off, 1..30 Hz. Test cycles 1/5/30 Hz for one second each. */
+/* Onboard RGB indicator, Geiger style: short flashes at random intervals averaging
+ * rate_hz (0 = off, up to 30), coloured by signal kind, with a click on
+ * CONFIG_CYD_C5_BUZZER_GPIO for each flash when sound is enabled. */
+typedef enum {
+    CYD_SIGNAL_NONE, CYD_SIGNAL_ANALOG, CYD_SIGNAL_DIGITAL, CYD_SIGNAL_CONTROL, CYD_SIGNAL_REMOTE_ID,
+} cyd_signal_t;
 esp_err_t cyd_indicator_init(void);
-void cyd_indicator_rate(unsigned hz);
+void cyd_indicator_signal(cyd_signal_t kind, unsigned rate_hz);
+void cyd_indicator_enable(bool led, bool sound);
+/* Shows each signal colour for one second (and clicks, if sound is on). */
 void cyd_indicator_test(void);
 
 /* Lines per DMA band in the shared pixel buffer (CYD_MAX_W * CYD_BAND_LINES px). */
-#include "sdkconfig.h"
 #ifndef CYD_BAND_LINES
 #ifdef CONFIG_CYD_C5_BAND_LINES
 #define CYD_BAND_LINES CONFIG_CYD_C5_BAND_LINES
