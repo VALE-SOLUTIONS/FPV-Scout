@@ -9,9 +9,10 @@ and C5 Mini. Read the [guide](../../docs/s3-c5.md) and
   selectable Classic/Cricket/Scritch/Warble/Ticking voices and pairing settings.
 - `c5/`: ESP32-C5HF4 Mini, 4 MB flash / no PSRAM; 5.8 GHz sweeps and remote IQ.
 
-The gesture/link base was flashed and hash-verified. The latest S3 sound-pack
-extension is compiled/host-tested but awaits the original display USB connection
-to flash and verify previews/reboot persistence. Initial Auto pairing,
+The current S3 image was flashed and hash-verified on the original 1.69-inch
+display. Its shared status bar puts measured battery voltage at the top right
+on every page. Sound-pack previews and reboot persistence still need device
+checks. Initial Auto pairing,
 Confirm-once pairing, saved-peer reconnect and wireless raw-IQ transfers have
 been exercised. The S3 UI includes release-based touch, Back/Spectrum/Log
 swipes, a translucent interaction wash and persistent voltage/link status.

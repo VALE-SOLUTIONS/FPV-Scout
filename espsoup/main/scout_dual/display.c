@@ -78,8 +78,8 @@ static void status_render(void) {
     const char *link=status_live?"C5 connected":status_paused?"C5 paused":"C5 waiting";
     for(unsigned y=0;y<STATUS_HEIGHT;y++) {
         uint16_t *row=status_pixels+y*width;for(unsigned x=0;x<width;x++)row[x]=CYD_RGB(10,14,20);
-        cyd_label_overlay_row(row,0,y,width,8,2,battery,valid && scout_battery.millivolts<3400?CYD_RED:CYD_WHITE,CYD_FONT_SMALL);
-        cyd_label_overlay_row(row,0,y,width,width-8-cyd_label_width(link,CYD_FONT_SMALL),2,link,status_live?CYD_GREEN:status_paused?CYD_YELLOW:CYD_RED,CYD_FONT_SMALL);
+        cyd_label_overlay_row(row,0,y,width,width-8-cyd_label_width(battery,CYD_FONT_SMALL),2,battery,valid && scout_battery.millivolts<3400?CYD_RED:CYD_WHITE,CYD_FONT_SMALL);
+        cyd_label_overlay_row(row,0,y,width,8,2,link,status_live?CYD_GREEN:status_paused?CYD_YELLOW:CYD_RED,CYD_FONT_SMALL);
         cyd_label_overlay_row(row,0,y,width,100,2,touch_hint,CYD_RGB(64,218,190),CYD_FONT_SMALL);
     }
 }

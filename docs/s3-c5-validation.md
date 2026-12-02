@@ -102,7 +102,12 @@ per-pack fairness, mute and stale-data behavior, chooser hitboxes and renderer
 bounds. The S3 firmware compiled successfully. Selection/mute use NVS; the UI
 provides per-band previews that temporarily bypass mute.
 
-This sound-pack image has not yet been flashed or acoustically/reboot-tested:
-the original Waveshare USB identity is currently absent. The connected COM27
-and COM33 devices have different hardware IDs, so neither was overwritten.
-The prior gesture/link validation above remains evidence for its own revision.
+The current image, including the sound packs and a battery-status placement
+update, was flashed and hash-verified on the original Waveshare 1.69-inch
+board. USB diagnostics reported a valid 4.152 V battery reading, UI ready and
+zero raw capture errors. An actual framebuffer capture confirmed the voltage
+at the top right in the shared all-page status strip, with the C5 indicator
+on the left. Battery voltage has not been compared with an external meter.
+Sound-pack acoustic quality and per-pack preview/reboot persistence still
+need device checks. The prior gesture/link validation remains evidence for
+its own revision.
