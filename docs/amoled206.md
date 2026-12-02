@@ -21,6 +21,32 @@ application is replaced. Target outputs supply their own flash offsets; use
 `flasher_args.json` / `flash_args`. Do not use the 1.69-inch image or its display
 pin initialization on this board. The 1.69 target remains the default S3 board.
 
+## Wiring a C5 receiver (optional)
+
+![C5 receiver to AMOLED 2.06 wiring](img/c5-to-amoled206-wiring.svg)
+
+The watch has no GPIO header. Use Waveshare's reserved debug pads on the back:
+U0RXD = GPIO44, U0TXD = GPIO43, GND, VBUS and VCC3V3. The S3 firmware reads the
+one-way sweep link on GPIO44 (`CONFIG_SCOUT_LINK_RX`) and the C5 sends on GPIO11
+(`CONFIG_SCOUT_LINK_TX`).
+
+| C5 board | C5 pin | Watch pad |
+| --- | --- | --- |
+| Seeed XIAO ESP32-C5 | D6 / TX / GPIO11 | U0RXD / GPIO44 |
+| ESP32-C5 SuperMini or NiceMCU C5 Mini | pin marked 11 / TX | U0RXD / GPIO44 |
+| any | GND | GND |
+
+- Disconnect power and the battery before soldering to the pads.
+- Never connect a C5 output to GPIO43; it is the watch's TX.
+- The wire carries 2.4/5.8 GHz sweep reports only. Analog video and digital
+  checks still need the wireless (paired) link, so pair the C5 as well.
+- Power: give the C5 its own USB supply. Feeding the C5's 5V pin from the watch's
+  VBUS pad is untested: VBUS is only known to be live while the watch is on USB,
+  and the watch battery's current headroom for a C5 radio is unknown.
+- The XIAO needs its U.FL antenna fitted. Its pinout is from the Seeed wiki.
+  No published SuperMini pinout was found; check the silkscreen for GPIO11.
+- Flash the C5 with the `scout-c5` dual image (`firmware/s3-c5/c5`). It fits the
+  4 MB SuperMini and the 8 MB XIAO.
 ## Optional vocal warnings
 
 Open Home -> Sound (or Settings -> Geiger sound). `Voice: Off/On` saves a
