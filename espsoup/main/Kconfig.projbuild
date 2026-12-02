@@ -3,6 +3,11 @@ config SCOUT_BOARD_AMOLED206
     depends on IDF_TARGET_ESP32S3
     default n
 
+config SCOUT_HEADLESS
+    bool "Headless C5 Mini: encoder, click, 4 WS2812 LEDs and buzzer, no S3"
+    depends on IDF_TARGET_ESP32C5
+    default n
+
 menu "FPVScout S3-C5 UART link"
     config SCOUT_LINK_TX
         int "UART1 TX GPIO"

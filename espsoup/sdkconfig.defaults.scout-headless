@@ -1,0 +1,2 @@
+# Headless C5 Mini (docs/headless-c5mini.md). Layer after sdkconfig.defaults.scout-c5.
+CONFIG_SCOUT_HEADLESS=y
