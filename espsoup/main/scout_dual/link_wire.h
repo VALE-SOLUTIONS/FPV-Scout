@@ -23,7 +23,11 @@ static inline void link_unpack_iq20(uint32_t *samples,unsigned n) {
 }
 enum {LINK_S3=1,LINK_C5=2};
 enum {LINK_HELLO=1,LINK_PAIR,LINK_ACK,LINK_COMMIT,LINK_POLL,LINK_SWEEP,LINK_REQUEST,LINK_CHUNK,LINK_FORGET,
-      LINK_OTA_BEGIN,LINK_OTA_DATA,LINK_OTA_STATUS};
+      LINK_OTA_BEGIN,LINK_OTA_DATA,LINK_OTA_STATUS,LINK_TRANSPORT};
+/* Wired (default) carries every message over UART1 and keeps both radios receive-only.
+ * Wireless uses the paired ESP-NOW link. LINK_TRANSPORT (S3 to C5, 1 byte) switches the C5. */
+enum {LINK_WIRED=0,LINK_WIRELESS=1};
+#define LINK_UART_BAUD 921600
 /* C5 firmware update over the paired link. BEGIN: session, size, flags, SHA-256 of the image.
  * DATA: session, offset, bytes. STATUS: session, next offset, state, error, C5 update window. */
 #define LINK_OTA_CHUNK 1360u
@@ -80,9 +84,29 @@ static inline bool link_decode(const uint8_t *p,unsigned length,link_message_t *
     if(!p || length<LINK_HEADER+4 || memcmp(p,"FSC2",4) || p[6]!=1 || p[7] || p[22] || p[23])return false;
     unsigned n=p[20]|(unsigned)p[21]<<8;
     if(n>LINK_MAX_BODY || length!=LINK_HEADER+n+4 || scout_get32(p+LINK_HEADER+n)!=scout_crc32(p,LINK_HEADER+n))return false;
-    if(p[4]<LINK_HELLO || p[4]>LINK_OTA_STATUS || p[5]<LINK_S3 || p[5]>LINK_C5)return false;
+    if(p[4]<LINK_HELLO || p[4]>LINK_TRANSPORT || p[5]<LINK_S3 || p[5]>LINK_C5)return false;
     *m=(link_message_t){p[4],p[5],scout_get32(p+8),scout_get32(p+12),scout_get32(p+16),(uint16_t)n,p+LINK_HEADER};
     return true;
+}
+/* UART byte stream to frames. Push one byte at a time; returns the frame length once buf holds
+ * a complete CRC-valid frame (copy it out before the next push), else 0. Noise is skipped. */
+typedef struct { uint8_t buf[LINK_MAX_PACKET]; unsigned used; } link_stream_t;
+static inline unsigned link_stream_push(link_stream_t *s,uint8_t byte) {
+    if(s->used>=LINK_MAX_PACKET)s->used=0;
+    s->buf[s->used++]=byte;
+    for(;;) {
+        unsigned prefix=s->used<4?s->used:4,total;link_message_t m;
+        if(!memcmp(s->buf,"FSC2",prefix)) {
+            if(s->used<LINK_HEADER)return 0;
+            unsigned n=s->buf[20]|(unsigned)s->buf[21]<<8;total=LINK_HEADER+n+4;
+            if(n<=LINK_MAX_BODY) {
+                if(s->used<total)return 0;
+                if(link_decode(s->buf,total,&m)){s->used=0;return total;}
+            }
+        }
+        memmove(s->buf,s->buf+1,--s->used);   /* not a frame start: drop one byte and rescan */
+        if(!s->used)return 0;
+    }
 }
 static inline bool link_same_start(uint32_t local_ms,uint32_t peer_ms) {
     uint32_t difference=local_ms>peer_ms?local_ms-peer_ms:peer_ms-local_ms;

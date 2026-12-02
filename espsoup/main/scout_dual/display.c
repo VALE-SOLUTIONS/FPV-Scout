@@ -198,6 +198,8 @@ static void tap(int x,int y) {
 #endif
     unsigned action=ui_tap(&ui,x,y);
     if(action==UI_CLEAR_PLOT)clear_plot();
+    else if(action==UI_TRANSPORT_TOGGLE)scout_link_set_transport(scout_link.transport==LINK_WIRED?LINK_WIRELESS:LINK_WIRED);
+    else if(scout_link.transport==LINK_WIRED && (action==UI_PAIR_MODE || action==UI_PAIR_CONFIRM)){}   /* pairing is wireless only */
     else if(action==UI_PAIR_MODE)scout_link_set_mode(scout_link.mode==LINK_AUTO?LINK_CONFIRM:LINK_AUTO);
     else if(action==UI_PAIR_CONFIRM){if(scout_link.candidate)scout_link_confirm();else scout_link_pair_window();}
     else if(action==UI_PAIR_FORGET)scout_link_forget();

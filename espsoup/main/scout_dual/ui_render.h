@@ -216,16 +216,23 @@ static void render_audio(void) {
     if(scout_audio_error)device_text(18,307,"Audio unavailable",CYD_YELLOW,CYD_FONT_SMALL);
 }
 static void render_link(void) {
-    char line[64];device_header("C5 Link","Power both within 3 seconds");
-    scout_round(12,64,216,44,8,CYD_RGB(27,38,54));
-    cyd_label(22,68,"Pairing mode",CYD_RGB(145,161,182),CYD_RGB(27,38,54),CYD_FONT_SMALL);
-    cyd_label(22,85,scout_link.mode==LINK_AUTO?"Auto pair":"Confirm once",CYD_RGB(64,218,190),CYD_RGB(27,38,54),CYD_FONT_UI);
-    const char *state=scout_link.online?"Connected":scout_link.paired?"Saved / reconnecting":scout_link.pairing?"Pairing...":scout_link.candidate?"Nearby C5 found":"Waiting for C5";
+    char line[64];const bool wired=scout_link.transport==LINK_WIRED;
+    device_header("C5 Link",wired?"Wired: radios receive only":"Power both within 3 seconds");
+    const uint16_t panel=CYD_RGB(27,38,54),muted=CYD_RGB(145,161,182),teal=CYD_RGB(64,218,190);
+    scout_round(12,64,104,44,8,panel);scout_round(124,64,104,44,8,panel);
+    cyd_label(22,68,"Connection",muted,panel,CYD_FONT_SMALL);cyd_label(22,85,wired?"Wired":"Wireless",teal,panel,CYD_FONT_UI);
+    cyd_label(134,68,"Pairing",muted,panel,CYD_FONT_SMALL);
+    cyd_label(134,85,scout_link.mode==LINK_AUTO?"Auto":"Confirm",wired?muted:teal,panel,CYD_FONT_UI);
+    const char *state=wired?(scout_link.online?"Wired: connected":"Wired: no C5 on wire"):
+        scout_link.online?"Connected":scout_link.paired?"Saved / reconnecting":scout_link.pairing?"Pairing...":scout_link.candidate?"Nearby C5 found":"Waiting for C5";
     device_text(18,119,state,CYD_RGB(238,243,250),CYD_FONT_UI);
-    const uint8_t *mac=scout_link.candidate?scout_link.candidate_mac:scout_link.peer;
-    snprintf(line,sizeof(line),"%02X:%02X:%02X:%02X:%02X:%02X",mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]);
-    device_text(18,144,line,CYD_RGB(145,161,182),CYD_FONT_SMALL);
-    device_button(16,174,208,scout_link.pairing?"Pairing...":scout_link.candidate?"Confirm this C5":"Open pairing window",scout_link.candidate);
+    if(wired)device_text(18,144,"TX43 to C5 RX, C5 TX to RX44",muted,CYD_FONT_SMALL);
+    else {
+        const uint8_t *mac=scout_link.candidate?scout_link.candidate_mac:scout_link.peer;
+        snprintf(line,sizeof(line),"%02X:%02X:%02X:%02X:%02X:%02X",mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]);
+        device_text(18,144,line,muted,CYD_FONT_SMALL);
+    }
+    device_button(16,174,208,wired?"Pairing: wireless only":scout_link.pairing?"Pairing...":scout_link.candidate?"Confirm this C5":"Open pairing window",!wired && scout_link.candidate);
     device_button(16,218,208,"Forget paired C5",false);
     const bool updating=scout_link.ota_state==LINK_OTA_RECEIVING;
     device_button(16,278,100,updating?"Updating":"Update C5",updating || scout_link.c5_window);device_button(124,278,100,"Sound",false);
@@ -258,6 +265,13 @@ static void ui_render(const scout_sweep_t *local,bool remote_live,int64_t now) {
         cyd_label(28,103,"Forget paired C5?",CYD_WHITE,CYD_RGB(35,47,64),CYD_FONT_UI);
         cyd_label(28,132,"Both boards must pair again",CYD_GREY,CYD_RGB(35,47,64),CYD_FONT_SMALL);
         device_button(25,164,88,"Cancel",false);device_button(127,164,88,"Forget",true);return;
+    }
+    if(ui.confirm_transport && ui.page==UI_LINK) {
+        const bool wired=scout_link.transport==LINK_WIRED;
+        scout_round(16,86,208,124,9,CYD_RGB(35,47,64));
+        cyd_label(28,103,wired?"Switch to wireless?":"Switch to wired?",CYD_WHITE,CYD_RGB(35,47,64),CYD_FONT_UI);
+        cyd_label(28,132,wired?"Radios will transmit":"Both boards restart",CYD_GREY,CYD_RGB(35,47,64),CYD_FONT_SMALL);
+        device_button(25,164,88,"Cancel",false);device_button(127,164,88,"Switch",true);return;
     }
     if(ui.confirm_ota && ui.page==UI_LINK) {
         scout_round(16,86,208,124,9,CYD_RGB(35,47,64));

@@ -31,14 +31,16 @@ static void console_poll(void) {
                 else if(!strcmp(line,"LINK HOLD 1"))scout_link_hold=true;
                 else if(!strcmp(line,"LINK HOLD 0"))scout_link_hold=false;
                 else if(!strcmp(line,"LINK OTA"))(void)scout_link_ota_start(true);
+                else if(!strcmp(line,"LINK WIRED"))scout_link_set_transport(LINK_WIRED);
+                else if(!strcmp(line,"LINK WIRELESS"))scout_link_set_transport(LINK_WIRELESS);
                 /* Bench check: the C5 must refuse this unless its BOOT window is open. */
                 else if(!strcmp(line,"LINK OTA UNCONFIRMED"))(void)scout_link_ota_start(false);
                 else if(!strcmp(line,"LINK OTA?"))
                     printf("LINK OTA state=%u error=%u (%s) done=%lu total=%lu window=%u\n",scout_link.ota_state,scout_link.ota_error,
                            link_ota_error_text(scout_link.ota_error),(unsigned long)scout_link.ota_done,(unsigned long)scout_link.ota_total,scout_link.c5_window);
                 else if(!strcmp(line,"LINK STATE"))
-                    printf("LINK STATE ready=%u paired=%u online=%u candidate=%u mode=%u error=%d rx=%lu tx=%lu packets=%lu tx_ok=%lu tx_failed=%lu hold=%u\n",
-                           scout_link.ready,scout_link.paired,scout_link.online,scout_link.candidate,scout_link.mode,scout_link.error,
+                    printf("LINK STATE transport=%s ready=%u paired=%u online=%u candidate=%u mode=%u error=%d rx=%lu tx=%lu packets=%lu tx_ok=%lu tx_failed=%lu hold=%u\n",
+                           scout_link.transport==LINK_WIRED?"wired":"wireless",scout_link.ready,scout_link.paired,scout_link.online,scout_link.candidate,scout_link.mode,scout_link.error,
                            (unsigned long)scout_link.received,(unsigned long)scout_link.sent,(unsigned long)scout_link.rx_packets,
                            (unsigned long)scout_link.tx_ok,(unsigned long)scout_link.tx_failed,scout_link_hold);
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -54,14 +56,8 @@ static void console_poll(void) {
 void app_main(void) {
     esp_log_level_set("*", ESP_LOG_WARN);
     scout_radio_init();
-    scout_link_init();
-    uart_config_t uart = {.baud_rate=460800, .data_bits=UART_DATA_8_BITS,
-        .parity=UART_PARITY_DISABLE, .stop_bits=UART_STOP_BITS_1,
-        .flow_ctrl=UART_HW_FLOWCTRL_DISABLE, .source_clk=UART_SCLK_DEFAULT};
-    ESP_ERROR_CHECK(uart_param_config(UART_NUM_1, &uart));
-    ESP_ERROR_CHECK(uart_set_pin(UART_NUM_1, CONFIG_SCOUT_LINK_TX, CONFIG_SCOUT_LINK_RX,
-                               UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
-    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_1, 2048, 0, 0, NULL, 0));
+    scout_link_init();   /* installs UART1; wired mode carries the whole link over it */
+    const bool wired=scout_link.transport==LINK_WIRED;
     scout_sweep_t local;
 #if CONFIG_IDF_TARGET_ESP32S3
     scout_sweep_t remote={.low=5362, .high=5945};
@@ -70,12 +66,12 @@ void app_main(void) {
     int64_t remote_at=0, draw_at=0;
     scout_display_init();
     scout_scan_init(&local, 2400, 2484);
-    printf("SCOUT S3-C5 UI ready; S3 2400-2484 MHz; UART1 TX=%d RX=%d 460800\n",
-           CONFIG_SCOUT_LINK_TX, CONFIG_SCOUT_LINK_RX);
+    printf("SCOUT S3-C5 UI ready; S3 2400-2484 MHz; UART1 TX=%d RX=%d %d; %s\n",
+           CONFIG_SCOUT_LINK_TX, CONFIG_SCOUT_LINK_RX, LINK_UART_BAUD, wired?"wired":"wireless");
 #else
     scout_scan_init(&local, 5362, 5945);
-    printf("SCOUT S3-C5 C5 ready; 5362-5945 MHz; UART1 TX=%d RX=%d 460800\n",
-           CONFIG_SCOUT_LINK_TX, CONFIG_SCOUT_LINK_RX);
+    printf("SCOUT S3-C5 C5 ready; 5362-5945 MHz; UART1 TX=%d RX=%d %d; %s\n",
+           CONFIG_SCOUT_LINK_TX, CONFIG_SCOUT_LINK_RX, LINK_UART_BAUD, wired?"wired":"wireless");
 #endif
     int64_t report_at=0;
     for (;;) {
@@ -93,8 +89,8 @@ void app_main(void) {
         }
         if (finished) scout_display_history(&local, false);
         if(!link_window && !scout_display_touch_pending())scout_display_tick();
-        uint8_t incoming[256];
-        int count = uart_read_bytes(UART_NUM_1, incoming, sizeof(incoming), 0);
+        uint8_t incoming[256];   /* wireless mode only: raw one-way sweep reports */
+        int count = wired ? 0 : uart_read_bytes(UART_NUM_1, incoming, sizeof(incoming), 0);
         for (int i=0; i<count; i++) {
             scout_sweep_t packet;
             if (scout_parse(&parser, incoming[i], &packet)) {
@@ -109,7 +105,7 @@ void app_main(void) {
 #else
         bool link_window=scout_link_step(esp_timer_get_time(),&local,NULL,false);
         bool finished=!link_window && scout_scan_step(&local);
-        if (finished) {
+        if (finished && !wired) {   /* wired mode sends sweeps as link replies instead */
             uint8_t packet[SCOUT_WIRE_BYTES]; scout_encode(&local, packet);
             int sent=uart_write_bytes(UART_NUM_1, packet, sizeof(packet));
             if (sent != sizeof(packet)) printf("SCOUT C5 UART write failed: %d\n", sent);

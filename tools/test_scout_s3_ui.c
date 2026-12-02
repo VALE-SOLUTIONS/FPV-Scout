@@ -35,6 +35,10 @@ int main(int argc,char **argv) {
     assert(ui_tap(&ui,60,180)==UI_LINK && !ui.confirm_ota);                     /* Cancel */
     ui_tap(&ui,60,290);assert(ui_tap(&ui,170,180)==UI_OTA_START && !ui.confirm_ota);
     ui_tap(&ui,180,290);assert(ui.page==UI_AUDIO && !ui.confirm_ota);           /* Sound */
+    ui.page=UI_LINK;ui_tap(&ui,60,80);assert(ui.confirm_transport);              /* Connection */
+    assert(ui_tap(&ui,60,180)==UI_LINK && !ui.confirm_transport);               /* Cancel */
+    ui_tap(&ui,60,80);assert(ui_tap(&ui,170,180)==UI_TRANSPORT_TOGGLE && !ui.confirm_transport);
+    assert(ui_tap(&ui,170,80)==UI_PAIR_MODE && !ui.confirm_transport);           /* Pairing half */
     ui.page=UI_SPECTRUM;ui_tap(&ui,40,255);assert(ui.held);ui_tap(&ui,40,255);assert(!ui.held);
     unsigned view=ui.preferences.view;ui_tap(&ui,110,255);assert(ui.preferences.view==(view+1)%3);
     ui.page=UI_SETTINGS;for(unsigned row=0;row<4;row++)ui_tap(&ui,80,70+row*36);
@@ -83,6 +87,9 @@ int main(int argc,char **argv) {
         scout_link.ota_state=ota_states[i];scout_link.ota_error=LINK_OTA_NO_SLOT;scout_link.ota_done=400000;scout_link.ota_total=804464;
         scout_link.c5_window=i==0;ui.page=UI_LINK;ui.confirm_clear=false;ui.confirm_ota=i==3;ui_render(&sweep,true,2000000);
         assert(guarded[0]==0xabcd && guarded[WIDTH*HEIGHT+1]==0xabcd);
+        scout_link.transport=i&1?LINK_WIRED:LINK_WIRELESS;scout_link.online=i>1;ui.confirm_ota=false;ui.confirm_transport=i==2;
+        ui_render(&sweep,true,2000000);assert(guarded[0]==0xabcd && guarded[WIDTH*HEIGHT+1]==0xabcd);
+        ui.confirm_transport=false;
     }
     ui.confirm_ota=false;scout_link=(scout_link_state_t){0};
     ui.confirm_clear=false;

@@ -14,6 +14,9 @@
 #include "psa/crypto.h"
 #include "mbedtls/platform_util.h"
 #include "esp_partition.h"
+#include "esp_system.h"
+#include "driver/uart.h"
+#include <stddef.h>
 #if CONFIG_IDF_TARGET_ESP32C5
 #include "esp_ota_ops.h"
 #include "esp_system.h"
@@ -28,7 +31,7 @@ scout_link_state_t scout_link;
 bool scout_link_hold;
 static void sent(const esp_now_send_info_t *info,esp_now_send_status_t status){(void)info;if(status==ESP_NOW_SEND_SUCCESS)scout_link.tx_ok++;else scout_link.tx_failed++;}
 typedef struct {uint32_t version;uint8_t mac[6],key[16],auth[16];} saved_pair_t;
-typedef struct {uint8_t source[6];int8_t rssi;uint16_t length;int64_t received_at;uint8_t data[LINK_MAX_PACKET];} inbox_t;
+typedef struct {uint8_t source[6];int8_t rssi;bool wired;uint16_t length;int64_t received_at;uint8_t data[LINK_MAX_PACKET];} inbox_t;
 static saved_pair_t pair;
 static QueueHandle_t inbox;
 static uint8_t own_mac[6],public_key[65],candidate_key[65];
@@ -130,6 +133,14 @@ static bool derive(const uint8_t *point,const uint8_t *mac,uint32_t other_nonce)
 }
 static bool send_message(uint8_t type,const void *body,unsigned length,bool discovery) {
     uint8_t packet[LINK_MAX_PACKET];
+    if(scout_link.transport==LINK_WIRED) {
+        /* The wire is the trust boundary: CRC-framed, no radio, no pairing keys. */
+        if(discovery && type!=LINK_HELLO)return false;
+        unsigned size=link_encode(packet,type,(uint8_t)role,nonce,discovery?0:peer_nonce,
+                                  (uint32_t)(esp_timer_get_time()/1000),discovery?NULL:body,discovery?0:length);
+        if(!size || uart_write_bytes(UART_NUM_1,packet,size)!=(int)size)return false;
+        scout_link.sent++;return true;
+    }
     if(!discovery && (!auth_key || length>LINK_MAX_BODY-16))return false;
     unsigned size=link_encode(packet,type,(uint8_t)role,nonce,discovery?0:peer_nonce,
                               (uint32_t)(esp_timer_get_time()/1000),body,length);
@@ -227,6 +238,40 @@ static void ota_data(const uint8_t *body,unsigned length,int64_t now) {
     ota_status();
 }
 #endif
+static void uart_task(void *arg) {
+    (void)arg;static link_stream_t stream;static inbox_t message;uint8_t chunk[256];
+    for(;;) {
+        int count=uart_read_bytes(UART_NUM_1,chunk,sizeof(chunk),pdMS_TO_TICKS(20));
+        for(int i=0;i<count;i++) {
+            unsigned size=link_stream_push(&stream,chunk[i]);
+            if(!size)continue;
+            memset(&message,0,offsetof(inbox_t,data));message.wired=true;message.length=(uint16_t)size;
+            message.received_at=esp_timer_get_time();memcpy(message.data,stream.buf,size);
+            (void)xQueueSend(inbox,&message,pdMS_TO_TICKS(50));
+        }
+    }
+}
+static void save_transport(unsigned transport) {
+    nvs_handle_t h;esp_err_t e=nvs_open("scout_link",NVS_READWRITE,&h);
+    if(e==ESP_OK){e=nvs_set_u8(h,"transport",(uint8_t)transport);if(e==ESP_OK)e=nvs_commit(h);nvs_close(h);}
+    scout_link.error=e;
+}
+/* Switching transport restarts the board, so the radio is never initialised in wired mode. */
+static void switch_transport(unsigned transport) {
+    if(transport>LINK_WIRELESS || transport==scout_link.transport)return;
+    save_transport(transport);
+    printf("SCOUT link switching to %s, restarting\n",transport==LINK_WIRED?"wired":"wireless");
+    vTaskDelay(pdMS_TO_TICKS(100));esp_restart();
+}
+void scout_link_set_transport(unsigned transport) {
+    if(transport>LINK_WIRELESS || transport==scout_link.transport)return;
+    if(role==LINK_S3 && scout_link.ready && peer_nonce) {   /* tell the C5 first, over the current link */
+        uint8_t body=(uint8_t)transport;
+        if(scout_link.transport==LINK_WIRELESS)enter_packet(true);
+        for(unsigned i=0;i<3;i++){send_message(LINK_TRANSPORT,&body,1,false);vTaskDelay(pdMS_TO_TICKS(30));}
+    }
+    switch_transport(transport);
+}
 void scout_link_init(void) {
 #if CONFIG_IDF_TARGET_ESP32S3
     role=LINK_S3;
@@ -235,20 +280,36 @@ void scout_link_init(void) {
 #endif
     nonce=esp_random();if(!nonce)nonce=1;
     ESP_ERROR_CHECK(esp_read_mac(own_mac,ESP_MAC_WIFI_STA));
+    uint8_t transport=0xff;
     nvs_handle_t h;
     if(nvs_open("scout_link",NVS_READONLY,&h)==ESP_OK) {
         uint8_t mode=LINK_CONFIRM;(void)nvs_get_u8(h,"pair_mode",&mode);scout_link.mode=mode<=LINK_AUTO?mode:LINK_CONFIRM;
         size_t size=sizeof(pair);
         if(nvs_get_blob(h,"peer_v1",&pair,&size)==ESP_OK && size==sizeof(pair) && pair.version==1 && peer_valid(pair.mac))
             {scout_link.paired=true;memcpy(scout_link.peer,pair.mac,6);}
+        if(nvs_get_u8(h,"transport",&transport)!=ESP_OK)transport=0xff;
         nvs_close(h);
     }
+    /* Wired by default; a board already paired over the air before this setting existed stays wireless. */
+    scout_link.transport=transport<=LINK_WIRELESS?transport:scout_link.paired?LINK_WIRELESS:LINK_WIRED;
 #if CONFIG_IDF_TARGET_ESP32C5
     const gpio_config_t boot={.pin_bit_mask=1ULL<<OTA_BOOT_GPIO,.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE};
     (void)gpio_config(&boot);
 #endif
     inbox=xQueueCreate(6,sizeof(inbox_t));
     if(!inbox){scout_link.error=ESP_ERR_NO_MEM;return;}
+    const uart_config_t uart={.baud_rate=LINK_UART_BAUD,.data_bits=UART_DATA_8_BITS,.parity=UART_PARITY_DISABLE,
+        .stop_bits=UART_STOP_BITS_1,.flow_ctrl=UART_HW_FLOWCTRL_DISABLE,.source_clk=UART_SCLK_DEFAULT};
+    ESP_ERROR_CHECK(uart_param_config(UART_NUM_1,&uart));
+    ESP_ERROR_CHECK(uart_set_pin(UART_NUM_1,CONFIG_SCOUT_LINK_TX,CONFIG_SCOUT_LINK_RX,UART_PIN_NO_CHANGE,UART_PIN_NO_CHANGE));
+    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_1,8192,0,0,NULL,0));
+    /* The C5 always listens on the wire so a wired S3 can pull it out of wireless mode. */
+    if((role==LINK_C5 || scout_link.transport==LINK_WIRED) && xTaskCreate(uart_task,"scout_wire",3072,NULL,6,NULL)!=pdPASS)
+        {scout_link.error=ESP_ERR_NO_MEM;return;}
+    if(scout_link.transport==LINK_WIRED) {
+        scout_link.ready=true;
+        printf("SCOUT link wired on UART1 at %d baud; radio receive-only\n",LINK_UART_BAUD);return;
+    }
     esp_err_t e=esp_now_init();scout_link.error=e;if(e!=ESP_OK)return;
     if(!add_peer(broadcast,NULL) || (scout_link.paired && (!auth_init() || !add_peer(pair.mac,pair.key))))return;
     ESP_ERROR_CHECK(esp_now_register_recv_cb(receive));
@@ -265,14 +326,14 @@ void scout_link_set_mode(unsigned mode) {
 void scout_link_confirm(void) {if(scout_link.candidate && !scout_link.pairing)scout_link.confirm_pending=true;}
 void scout_link_pair_window(void) {auto_until=esp_timer_get_time()+8000000;listen_until=auto_until;}
 void scout_link_forget(void) {
-    if(role==LINK_S3 && scout_link.paired && scout_link.ready) {
+    if(role==LINK_S3 && scout_link.paired && scout_link.ready && scout_link.transport==LINK_WIRELESS) {
         enter_packet(true);
         for(unsigned i=0;i<3;i++){send_message(LINK_FORGET,NULL,0,false);vTaskDelay(pdMS_TO_TICKS(10));}
     }
     nvs_handle_t h;esp_err_t e=nvs_open("scout_link",NVS_READWRITE,&h);
     if(e==ESP_OK){e=nvs_erase_key(h,"peer_v1");if(e==ESP_ERR_NVS_NOT_FOUND)e=ESP_OK;if(e==ESP_OK)e=nvs_commit(h);nvs_close(h);}
     scout_link.error=e;if(e!=ESP_OK)return;
-    if(peer_valid(pair.mac))(void)esp_now_del_peer(pair.mac);
+    if(peer_valid(pair.mac) && scout_link.transport==LINK_WIRELESS)(void)esp_now_del_peer(pair.mac);
     if(auth_key){(void)psa_destroy_key(auth_key);auth_key=0;}
     memset(&pair,0,sizeof(pair));scout_link.paired=scout_link.online=scout_link.candidate=scout_link.pairing=false;pending_pair=pending_commit=false;peer_nonce=0;
     (void)key_init();scout_link_pair_window();
@@ -280,6 +341,16 @@ void scout_link_forget(void) {
 static void process(const inbox_t *packet,int64_t now,const scout_sweep_t *local,scout_sweep_t *remote) {
     link_message_t m;
     if(!link_decode(packet->data,packet->length,&m) || m.role==role || now-packet->received_at>2000000)return;
+    const bool wire=packet->wired;
+    if(wire) {
+        if(scout_link.transport!=LINK_WIRED) {
+            if(role==LINK_C5 && m.type==LINK_HELLO)switch_transport(LINK_WIRED);   /* a wired S3 is on the line */
+            return;
+        }
+        if(m.type==LINK_HELLO){peer_nonce=m.nonce;last_rx=packet->received_at;return;}
+        if(m.target!=nonce)return;
+    } else {
+    if(scout_link.transport==LINK_WIRED)return;
     uint32_t age=(uint32_t)(now/1000);bool known=scout_link.paired && !memcmp(packet->source,pair.mac,6);
     if(m.type==LINK_HELLO) {
         if(known){peer_nonce=m.nonce;return;}
@@ -302,6 +373,8 @@ static void process(const inbox_t *packet,int64_t now,const scout_sweep_t *local
         packet->data,LINK_HEADER+m.length-16,m.body+m.length-16,16)!=PSA_SUCCESS)return;
     m.length-=16;
     if(m.type==LINK_FORGET && m.length==0){scout_link_forget();return;}
+    }
+    const bool trusted=wire || scout_link.paired;   /* the wire, or an authenticated paired peer */
     if(clock_nonce!=m.nonce){clock_nonce=m.nonce;clock_offset=packet->received_at-(int64_t)m.age_ms*1000;}
     if(m.type==LINK_ACK && role==LINK_S3 && m.length==1) {
         peer_nonce=m.nonce;
@@ -311,29 +384,30 @@ static void process(const inbox_t *packet,int64_t now,const scout_sweep_t *local
         peer_nonce=m.nonce;
         if(pending_pair && save_pair()){scout_link.paired=true;pending_pair=false;}
         if(scout_link.paired){uint8_t done=1;send_message(LINK_ACK,&done,1,false);}
-    } else if(m.type==LINK_POLL && role==LINK_C5 && scout_link.paired && local && m.length==0) {
-        peer_nonce=m.nonce;if(now-last_rx>150000)scan_until=now+470000;
-        last_rx=packet->received_at;scout_link.rssi=packet->rssi;listen_until=now+20000;
+    } else if(m.type==LINK_POLL && role==LINK_C5 && trusted && local && m.length==0) {
+        peer_nonce=m.nonce;if(!wire && now-last_rx>150000)scan_until=now+470000;
+        last_rx=packet->received_at;scout_link.rssi=packet->rssi;if(!wire)listen_until=now+20000;
         uint8_t body[SCOUT_WIRE_BYTES];scout_encode(local,body);send_message(LINK_SWEEP,body,sizeof(body),false);
 #if CONFIG_IDF_TARGET_ESP32C5
         if(now<window_until)ota_status();   /* tells the S3 that BOOT opened the update window */
 #endif
-    } else if(m.type==LINK_SWEEP && role==LINK_S3 && scout_link.paired && remote && m.length==SCOUT_WIRE_BYTES) {
+    } else if(m.type==LINK_SWEEP && role==LINK_S3 && trusted && remote && m.length==SCOUT_WIRE_BYTES) {
         scout_sweep_t result;
         if(scout_decode(m.body,&result) && result.sequence!=remote->sequence) {*remote=result;scout_link.received++;}
         peer_nonce=m.nonce;last_rx=packet->received_at;scout_link.rssi=packet->rssi;
-    } else if(m.type==LINK_REQUEST && role==LINK_C5 && scout_link.paired && m.length==10) {
+    } else if(m.type==LINK_REQUEST && role==LINK_C5 && trusted && m.length==10) {
 #if CONFIG_IDF_TARGET_ESP32C5
         uint32_t id=scout_get32(m.body);unsigned mhz=m.body[4]|(unsigned)m.body[5]<<8;
         unsigned count=m.body[6]|(unsigned)m.body[7]<<8,rate=m.body[8];
         if(!id || mhz<5362 || mhz>5965 || count<256 || count>16380 || (rate!=1 && rate!=2) || m.body[9])return;
         if(server.id!=id) {
-            enter_packet(false);const uint32_t *words;int64_t start=esp_timer_get_time();
+            if(!wire)enter_packet(false);
+            const uint32_t *words;int64_t start=esp_timer_get_time();
             bool ok=scout_radio_snapshot(mhz,count,rate,&words);
             server.elapsed=(unsigned)(esp_timer_get_time()-start);server.t0=scout_radio_last_t0;
             server.active=false;server.id=id;server.error=ok?0:1;server.bytes=ok?(count*20+7)/8:0;
             if(ok){link_pack_iq20(words,count,(uint8_t *)0x40820000u);server.crc=scout_crc32((const uint8_t *)0x40820000u,server.bytes);}
-            enter_packet(true);
+            if(!wire)enter_packet(true);
         }
         /* A duplicate request keeps an active transfer moving toward its tail. */
         if(!server.active || server.id!=id)server.next=0;
@@ -351,15 +425,15 @@ static void process(const inbox_t *packet,int64_t now,const scout_sweep_t *local
         unsigned chunks=(total+LINK_RPC_CHUNK-1)/LINK_RPC_CHUNK;
         if(client.mask==(UINT64_C(1)<<chunks)-1)client.complete=true;
         last_rx=packet->received_at;
-    } else if(m.type==LINK_OTA_BEGIN && role==LINK_C5 && scout_link.paired && m.length==LINK_OTA_BEGIN_BYTES) {
+    } else if(m.type==LINK_OTA_BEGIN && role==LINK_C5 && trusted && m.length==LINK_OTA_BEGIN_BYTES) {
 #if CONFIG_IDF_TARGET_ESP32C5
         peer_nonce=m.nonce;last_rx=packet->received_at;listen_until=now+3000000;ota_begin(m.body,now);
 #endif
-    } else if(m.type==LINK_OTA_DATA && role==LINK_C5 && scout_link.paired && m.length>8 && m.length<=8+LINK_OTA_CHUNK) {
+    } else if(m.type==LINK_OTA_DATA && role==LINK_C5 && trusted && m.length>8 && m.length<=8+LINK_OTA_CHUNK) {
 #if CONFIG_IDF_TARGET_ESP32C5
         peer_nonce=m.nonce;last_rx=packet->received_at;listen_until=now+3000000;ota_data(m.body,m.length,now);
 #endif
-    } else if(m.type==LINK_OTA_STATUS && role==LINK_S3 && scout_link.paired && m.length==LINK_OTA_STATUS_BYTES) {
+    } else if(m.type==LINK_OTA_STATUS && role==LINK_S3 && trusted && m.length==LINK_OTA_STATUS_BYTES) {
         peer_nonce=m.nonce;last_rx=packet->received_at;
 #if !CONFIG_IDF_TARGET_ESP32C5
         if(m.body[10])window_seen_at=now;
@@ -371,6 +445,8 @@ static void process(const inbox_t *packet,int64_t now,const scout_sweep_t *local
             else if(m.body[8]==LINK_OTA_DONE){ota.next=ota.size;ota_set(LINK_OTA_DONE,LINK_OTA_OK);printf("SCOUT OTA C5 updated\n");}
             else ota_set(LINK_OTA_RECEIVING,LINK_OTA_OK);
         }
+    } else if(m.type==LINK_TRANSPORT && role==LINK_C5 && trusted && m.length==1) {
+        switch_transport(m.body[0]);
     }
 }
 #if !CONFIG_IDF_TARGET_ESP32C5
@@ -395,7 +471,7 @@ bool scout_link_ota_start(bool confirmed) {
 #else
     if(scout_link.ota_state==LINK_OTA_RECEIVING)return false;
     ota.next=ota.size=0;
-    if(!scout_link.ready || !scout_link.paired || !peer_nonce){ota_set(LINK_OTA_FAILED,LINK_OTA_OFFLINE);return false;}
+    if(!scout_link.ready || (!scout_link.paired && scout_link.transport!=LINK_WIRED) || !peer_nonce){ota_set(LINK_OTA_FAILED,LINK_OTA_OFFLINE);return false;}
     static const esp_partition_t *part;static esp_partition_mmap_handle_t map;
     if(!part)part=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_ANY,"c5fw");
     if(part && !ota.image) {
@@ -436,6 +512,8 @@ bool scout_link_step(int64_t now,const scout_sweep_t *local,scout_sweep_t *remot
         if(!boot_down_at)boot_down_at=now;
         else if(now-boot_down_at>=LINK_OTA_HOLD_US && now>=window_until)
             {window_until=now+LINK_OTA_WINDOW_US;printf("SCOUT OTA window open for 60 s\n");}
+        /* 10 s: leave wired mode, so a C5 with no wire attached can be reached over the air again. */
+        if(now-boot_down_at>=10000000 && scout_link.transport==LINK_WIRED)switch_transport(LINK_WIRELESS);
     } else boot_down_at=0;
     if(scout_link.ota_state==LINK_OTA_RECEIVING && now-ota.last>15000000)ota_fail(LINK_OTA_TIMEOUT);
     if(scout_link.ota_state==LINK_OTA_DONE && now>=ota.restart_at)esp_restart();
@@ -443,6 +521,19 @@ bool scout_link_step(int64_t now,const scout_sweep_t *local,scout_sweep_t *remot
     scout_link.c5_window=window_seen_at && now-window_seen_at<2000000;
 #endif
     bool ota_busy=scout_link.ota_state==LINK_OTA_RECEIVING || (role==LINK_C5 && scout_link.ota_state==LINK_OTA_DONE);
+    if(scout_link.transport==LINK_WIRED) {
+        /* UART runs beside the radio, so no packet windows; the radio stays receive-only. */
+        inbox_t packet;while(xQueueReceive(inbox,&packet,0))process(&packet,now,local,remote);
+        if(now-last_hello>=250000){send_message(LINK_HELLO,NULL,0,true);last_hello=now;}
+        for(unsigned i=0;i<64 && server.active;i++)server_step(now);   /* a snapshot goes out in one burst */
+#if !CONFIG_IDF_TARGET_ESP32C5
+        if(scout_link.ota_state==LINK_OTA_RECEIVING)ota_send(now);
+#endif
+        if(role==LINK_S3 && peer_nonce && now-last_poll>=100000 && scout_link.ota_state!=LINK_OTA_RECEIVING)
+            {send_message(LINK_POLL,NULL,0,false);last_poll=now;}
+        scout_link.online=last_rx>0 && now-last_rx<2000000;
+        return ota_busy;   /* pauses scanning only while an update is written */
+    }
     if(paused && !ota_busy){packet_mode=false;return false;}
     bool window=server.active || now<listen_until || now%500000>=400000;
     if(role==LINK_C5 && !server.active && last_rx && now-last_rx<2000000)window=now<listen_until || now>=scan_until;
@@ -486,22 +577,24 @@ bool scout_link_step(int64_t now,const scout_sweep_t *local,scout_sweep_t *remot
 }
 const char *scout_link_snapshot(unsigned mhz,unsigned n,unsigned rate,uint32_t *out,unsigned *elapsed,int64_t *capture_t0) {
 #if CONFIG_IDF_TARGET_ESP32S3
-    if(!scout_link.ready || !scout_link.paired || !scout_link.online || !peer_nonce)return "ERR no C5 link\n";
+    const bool wired=scout_link.transport==LINK_WIRED;
+    if(!scout_link.ready || (!scout_link.paired && !wired) || !scout_link.online || !peer_nonce)return "ERR no C5 link\n";
     if(!out || !elapsed || !capture_t0 || n<256 || n>16380 || mhz<5362 || mhz>5965 || (rate!=1 && rate!=2))return "ERR snapshot args\n";
-    bool previous=packet_mode;enter_packet(true);
+    bool previous=packet_mode;if(!wired)enter_packet(true);
     memset(&client,0,sizeof(client));client.active=true;client.id=esp_random();if(!client.id)client.id=1;
     client.out=out;client.words=n;uint8_t request[10]={0};scout_put32(request,client.id);
     request[4]=mhz;request[5]=mhz>>8;request[6]=n;request[7]=n>>8;request[8]=rate;
-    int64_t end=esp_timer_get_time()+1200000,retry=0;bool interrupted=false;
+    /* Wired: 921600 baud moves a 41 KB snapshot in about 0.45 s, so allow longer and retry less. */
+    int64_t end=esp_timer_get_time()+(wired?2000000:1200000),retry=0;bool interrupted=false;
     do {
         int64_t now=esp_timer_get_time();
-        if(now>=retry){send_message(LINK_REQUEST,request,sizeof(request),false);retry=now+220000;}
+        if(now>=retry){send_message(LINK_REQUEST,request,sizeof(request),false);retry=now+(wired?900000:220000);}
         inbox_t message;while(xQueueReceive(inbox,&message,0))process(&message,now,NULL,NULL);
         if(client.complete)break;
         if(scout_display_touch_pending()){interrupted=true;break;}
         vTaskDelay(pdMS_TO_TICKS(1));
     }while(esp_timer_get_time()<end);
-    client.active=false;enter_packet(previous);
+    client.active=false;if(!wired)enter_packet(previous);
     if(!client.complete)return interrupted?"ERR C5 snapshot interrupted\n":"ERR C5 snapshot timeout\n";
     if(client.error)return "ERR C5 capture failed\n";
     if(scout_crc32((const uint8_t *)out,client.bytes)!=client.crc)return "ERR C5 snapshot CRC\n";
