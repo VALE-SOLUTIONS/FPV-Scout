@@ -1,9 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 640" font-family="Segoe UI, Helvetica, Arial, sans-serif">
-  <rect width="900" height="640" fill="#0f141c"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 660" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <rect width="900" height="660" fill="#0f141c"/>
   <text x="450" y="38" fill="#eef3fa" font-size="22" font-weight="600" text-anchor="middle">C5 receiver → Waveshare ESP32-S3-Touch-AMOLED-2.06</text>
-  <text x="450" y="62" fill="#91a1b6" font-size="14" text-anchor="middle">Optional wired sweep link: one-way UART, 460800 baud 8N1, 3.3 V logic. Wireless pairing needs no wires.</text>
+  <text x="450" y="62" fill="#91a1b6" font-size="14" text-anchor="middle">Wired mode (default): UART 921600 baud, 3.3 V logic, TX crosses to RX. Both radios only receive.</text>
 
-  <!-- shared watch pads, drawn twice -->
   <defs>
     <g id="watch">
       <rect x="0" y="0" width="230" height="200" rx="34" fill="#1b2636" stroke="#40dabe" stroke-width="2"/>
@@ -11,10 +10,17 @@
       <text x="115" y="54" fill="#91a1b6" font-size="12" text-anchor="middle">reserved debug pads (back)</text>
       <g font-size="14" fill="#eef3fa">
         <circle cx="22" cy="86" r="7" fill="#ffd84a"/><text x="38" y="91">U0RXD · GPIO44</text>
-        <circle cx="22" cy="118" r="7" fill="#9aa5b4"/><text x="38" y="123">GND</text>
-        <circle cx="22" cy="150" r="7" fill="#ff6b6b" fill-opacity="0.55"/><text x="38" y="155" fill="#91a1b6">VBUS (optional)</text>
-        <circle cx="22" cy="180" r="7" fill="#3b4656"/><text x="38" y="185" fill="#5d6b7d">U0TXD · GPIO43 (unused)</text>
+        <circle cx="22" cy="118" r="7" fill="#4ab8ff"/><text x="38" y="123">U0TXD · GPIO43</text>
+        <circle cx="22" cy="150" r="7" fill="#9aa5b4"/><text x="38" y="155">GND</text>
+        <circle cx="22" cy="180" r="7" fill="#3b4656"/><text x="38" y="185" fill="#5d6b7d">VCC3V3 (see note)</text>
       </g>
+    </g>
+    <g id="wires">
+      <path d="M237 86 C 420 86, 460 86, 635 86" stroke="#ffd84a" stroke-width="4" fill="none"/>
+      <path d="M237 118 C 420 118, 460 118, 635 118" stroke="#4ab8ff" stroke-width="4" fill="none"/>
+      <path d="M237 150 C 420 150, 460 150, 635 150" stroke="#9aa5b4" stroke-width="4" fill="none"/>
+      <text x="436" y="78" fill="#ffd84a" font-size="13" text-anchor="middle">C5 TX → watch RX</text>
+      <text x="436" y="110" fill="#4ab8ff" font-size="13" text-anchor="middle">watch TX → C5 RX</text>
     </g>
   </defs>
 
@@ -22,38 +28,30 @@
   <text x="40" y="104" fill="#40dabe" font-size="15" font-weight="600">1 · Seeed XIAO ESP32-C5</text>
   <rect x="40" y="118" width="210" height="200" rx="10" fill="#1b2636" stroke="#91a1b6" stroke-width="2"/>
   <text x="145" y="146" fill="#eef3fa" font-size="16" font-weight="600" text-anchor="middle">XIAO ESP32-C5</text>
-  <text x="145" y="166" fill="#91a1b6" font-size="12" text-anchor="middle">fit the U.FL antenna</text>
+  <text x="145" y="166" fill="#91a1b6" font-size="12" text-anchor="middle">power: own USB or LiPo pads</text>
   <g font-size="14" fill="#eef3fa" text-anchor="end">
     <text x="214" y="209">D6 · TX · GPIO11</text><circle cx="230" cy="204" r="7" fill="#ffd84a"/>
-    <text x="214" y="241">GND</text><circle cx="230" cy="236" r="7" fill="#9aa5b4"/>
-    <text x="214" y="273" fill="#91a1b6">5V (optional)</text><circle cx="230" cy="268" r="7" fill="#ff6b6b" fill-opacity="0.55"/>
+    <text x="214" y="241">D7 · RX · GPIO12</text><circle cx="230" cy="236" r="7" fill="#4ab8ff"/>
+    <text x="214" y="273">GND</text><circle cx="230" cy="268" r="7" fill="#9aa5b4"/>
   </g>
   <use href="#watch" x="620" y="118"/>
-  <path d="M237 204 C 420 204, 460 204, 635 204" stroke="#ffd84a" stroke-width="4" fill="none"/>
-  <path d="M237 236 C 420 236, 460 236, 635 236" stroke="#9aa5b4" stroke-width="4" fill="none"/>
-  <path d="M237 268 C 420 268, 460 268, 635 268" stroke="#ff6b6b" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="9 7" fill="none"/>
-  <text x="436" y="196" fill="#ffd84a" font-size="13" text-anchor="middle">TX → RX</text>
+  <use href="#wires" x="0" y="118"/>
 
-  <!-- Row 2: ESP32-C5 SuperMini -->
-  <text x="40" y="364" fill="#40dabe" font-size="15" font-weight="600">2 · ESP32-C5 SuperMini (or other C5 Mini)</text>
+  <!-- Row 2: NiceMCU C5 Mini / SuperMini -->
+  <text x="40" y="364" fill="#40dabe" font-size="15" font-weight="600">2 · NiceMCU ESP32-C5 Mini or C5 SuperMini</text>
   <rect x="40" y="378" width="210" height="200" rx="10" fill="#1b2636" stroke="#91a1b6" stroke-width="2"/>
-  <text x="145" y="406" fill="#eef3fa" font-size="16" font-weight="600" text-anchor="middle">C5 SuperMini</text>
-  <text x="145" y="426" fill="#91a1b6" font-size="12" text-anchor="middle">check the silkscreen for GPIO11</text>
+  <text x="145" y="406" fill="#eef3fa" font-size="16" font-weight="600" text-anchor="middle">C5 Mini / SuperMini</text>
+  <text x="145" y="426" fill="#91a1b6" font-size="12" text-anchor="middle">power: own USB or 5V/VIN</text>
   <g font-size="14" fill="#eef3fa" text-anchor="end">
-    <text x="214" y="469">11 · TX · GPIO11</text><circle cx="230" cy="464" r="7" fill="#ffd84a"/>
-    <text x="214" y="501">GND</text><circle cx="230" cy="496" r="7" fill="#9aa5b4"/>
-    <text x="214" y="533" fill="#91a1b6">5V (optional)</text><circle cx="230" cy="528" r="7" fill="#ff6b6b" fill-opacity="0.55"/>
+    <text x="214" y="469">TX · GPIO11</text><circle cx="230" cy="464" r="7" fill="#ffd84a"/>
+    <text x="214" y="501">RX · GPIO12</text><circle cx="230" cy="496" r="7" fill="#4ab8ff"/>
+    <text x="214" y="533">GND</text><circle cx="230" cy="528" r="7" fill="#9aa5b4"/>
   </g>
   <use href="#watch" x="620" y="378"/>
-  <path d="M237 464 C 420 464, 460 464, 635 464" stroke="#ffd84a" stroke-width="4" fill="none"/>
-  <path d="M237 496 C 420 496, 460 496, 635 496" stroke="#9aa5b4" stroke-width="4" fill="none"/>
-  <path d="M237 528 C 420 528, 460 528, 635 528" stroke="#ff6b6b" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="9 7" fill="none"/>
-  <text x="436" y="456" fill="#ffd84a" font-size="13" text-anchor="middle">TX → RX</text>
+  <use href="#wires" x="0" y="378"/>
 
-  <!-- legend -->
   <g font-size="13" fill="#91a1b6">
-    <line x1="40" y1="606" x2="70" y2="606" stroke="#ffd84a" stroke-width="4"/><text x="78" y="611">signal (required)</text>
-    <line x1="210" y1="606" x2="240" y2="606" stroke="#9aa5b4" stroke-width="4"/><text x="248" y="611">ground (required)</text>
-    <line x1="390" y1="606" x2="420" y2="606" stroke="#ff6b6b" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="9 7"/><text x="428" y="611">power: optional, untested; otherwise power the C5 by its own USB</text>
+    <text x="40" y="612">All three wires are required for wired mode. Power the C5 separately: on the bench (2026-12-01)</text>
+    <text x="40" y="632">a XIAO wired to the watch's VCC3V3 pad did not start, with or without the watch battery.</text>
   </g>
 </svg>
