@@ -273,6 +273,14 @@ void scout_display_update(const scout_sweep_t *local,const scout_sweep_t *remote
         cyd_fill(0,HEIGHT-14,WIDTH,14,bg);
         cyd_label(16,HEIGHT-13,"Swipe right: Back",CYD_RGB(145,161,182),bg,CYD_FONT_SMALL);
     }
+    /* Holding BOOT on the C5 opens its update window: send the stored image once per window. */
+    static bool ota_window_used;
+    if(!scout_link.c5_window)ota_window_used=false;
+    else if(!ota_window_used && scout_link.ota_state!=LINK_OTA_RECEIVING) {
+        ota_window_used=true;
+        if(device_page!=UI_LINK)port_open_device(UI_LINK);
+        (void)scout_link_ota_start(false);
+    }
     status_live=live || scout_link.online;status_paused=scout_features.rid_active && scout_link.paired;
     scout_battery_poll(esp_timer_get_time());
 #if CONFIG_SCOUT_BOARD_AMOLED206

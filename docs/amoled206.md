@@ -47,6 +47,9 @@ one-way sweep link on GPIO44 (`CONFIG_SCOUT_LINK_RX`) and the C5 sends on GPIO11
   No published SuperMini pinout was found; check the silkscreen for GPIO11.
 - Flash the C5 with the `scout-c5` dual image (`firmware/s3-c5/c5`). It fits the
   4 MB SuperMini and the 8 MB XIAO.
+The C5 can also be updated over the paired link from the watch: see
+[Updating the C5 over the link](s3-c5.md#updating-the-c5-over-the-link).
+
 ## Optional vocal warnings
 
 Open Home -> Sound (or Settings -> Geiger sound). `Voice: Off/On` saves a

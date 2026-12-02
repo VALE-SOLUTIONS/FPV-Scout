@@ -4,7 +4,7 @@
 #include <stdlib.h>
 
 enum { UI_HOME, UI_SPECTRUM, UI_DUAL, UI_CONTROL, UI_RID, UI_LOG, UI_SETTINGS, UI_DETAIL, UI_LINK, UI_ANALOG, UI_DIGITAL, UI_COMPOSITE, UI_CALIBRATION, UI_AUDIO, UI_PAGE_COUNT };
-enum {UI_CLEAR_PLOT=UI_PAGE_COUNT,UI_PAIR_MODE,UI_PAIR_CONFIRM,UI_PAIR_WINDOW,UI_PAIR_FORGET,UI_AUDIO_TOGGLE,UI_AUDIO_LOW,UI_AUDIO_HIGH,UI_AUDIO_PREV,UI_AUDIO_NEXT};
+enum {UI_CLEAR_PLOT=UI_PAGE_COUNT,UI_PAIR_MODE,UI_PAIR_CONFIRM,UI_PAIR_WINDOW,UI_PAIR_FORGET,UI_AUDIO_TOGGLE,UI_AUDIO_LOW,UI_AUDIO_HIGH,UI_AUDIO_PREV,UI_AUDIO_NEXT,UI_OTA_START};
 enum { UI_RF, UI_ELRS, UI_DJI, UI_RID_WIFI, UI_RID_BLE };
 #define UI_LOG_SIZE 24
 typedef struct { uint8_t startup, view, peaks, threshold; } ui_preferences_t;
@@ -18,7 +18,7 @@ typedef struct {
 typedef struct { uint32_t version, boot, count; ui_entry_t entry[UI_LOG_SIZE]; } ui_log_t;
 typedef struct {
     unsigned page, log_page, selection;
-    bool held, confirm_clear,confirm_forget,preferences_dirty, log_dirty;
+    bool held, confirm_clear,confirm_forget,confirm_ota,preferences_dirty, log_dirty;
     ui_preferences_t preferences;
     ui_log_t log;
     unsigned candidate_mhz, candidate_hits;
@@ -92,6 +92,12 @@ static inline unsigned ui_tap(ui_state_t *u,int x,int y) {
         }
         return before;
     }
+    if(u->confirm_ota) {
+        if(y>=164 && y<196 && ((x>=25 && x<113) || (x>=127 && x<215))) {
+            u->confirm_ota=false;if(x>=127)return UI_OTA_START;
+        }
+        return before;
+    }
     if(u->confirm_clear) {
         if(y>=164 && y<196 && ((x>=25 && x<113) || (x>=127 && x<215))) {
             if(x>=127) {u->log.count=0;u->log_dirty=true;u->log_page=0;}
@@ -112,7 +118,7 @@ static inline unsigned ui_tap(ui_state_t *u,int x,int y) {
         else if(x<158) {u->preferences.view=(u->preferences.view+1)%3;u->preferences_dirty=true;}
         else return UI_CLEAR_PLOT;
     } else if(u->page==UI_LINK) {
-        if(y>=278){u->page=UI_AUDIO;return before;}
+        if(y>=278){if(x<120)u->confirm_ota=true;else u->page=UI_AUDIO;return before;}
         if(y>=64 && y<108)return UI_PAIR_MODE;
         if(y>=174 && y<210)return UI_PAIR_CONFIRM;
         if(y>=218 && y<254)u->confirm_forget=true;

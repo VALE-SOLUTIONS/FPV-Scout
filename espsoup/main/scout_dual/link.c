@@ -13,6 +13,16 @@
 #include "nvs.h"
 #include "psa/crypto.h"
 #include "mbedtls/platform_util.h"
+#include "esp_partition.h"
+#if CONFIG_IDF_TARGET_ESP32C5
+#include "esp_ota_ops.h"
+#include "esp_system.h"
+#include "driver/gpio.h"
+#define OTA_BOOT_GPIO 28   /* BOOT on the XIAO, SuperMini and C5 Mini (the C5 boot strap) */
+#define OTA_CHIP_ID 23
+#else
+#define OTA_CHIP_ID 23     /* the S3 sends images built for the ESP32-C5 */
+#endif
 
 scout_link_state_t scout_link;
 bool scout_link_hold;
@@ -40,6 +50,27 @@ static struct {
     uint32_t id,crc,*out;unsigned words,bytes,elapsed,error;
     uint64_t mask;int64_t t0;bool active,complete;
 } client;
+
+/* Firmware update: the C5 receives into its spare OTA slot; the S3 sends from "c5fw". */
+static struct {
+    uint32_t session,size,next;
+    uint8_t sha[32];
+    psa_hash_operation_t hash;
+    bool hashing,acked;
+    int64_t last,retry,restart_at;
+    unsigned flags;
+#if CONFIG_IDF_TARGET_ESP32C5
+    esp_ota_handle_t handle;bool open;
+    const esp_partition_t *part;
+#else
+    const uint8_t *image;
+#endif
+} ota;
+#if CONFIG_IDF_TARGET_ESP32C5
+static int64_t window_until,boot_down_at;   /* BOOT-hold update window */
+#else
+static int64_t window_seen_at;              /* last C5 report of an open window */
+#endif
 
 static bool peer_valid(const uint8_t *mac) {
     return !(mac[0]&1) && memcmp(mac,"\0\0\0\0\0\0",6);
@@ -135,6 +166,67 @@ static void enter_packet(bool enable) {
     else (void)esp_wifi_set_promiscuous(true);
     packet_mode=enable;
 }
+static void ota_set(unsigned state,unsigned error) {
+    scout_link.ota_state=state;scout_link.ota_error=error;
+    scout_link.ota_done=ota.next;scout_link.ota_total=ota.size;
+}
+static void ota_fail(unsigned error) {
+    if(ota.hashing){(void)psa_hash_abort(&ota.hash);ota.hashing=false;}
+#if CONFIG_IDF_TARGET_ESP32C5
+    if(ota.open){(void)esp_ota_abort(ota.handle);ota.open=false;}
+#endif
+    ota_set(LINK_OTA_FAILED,error);
+    printf("SCOUT OTA failed: %s\n",link_ota_error_text(error));
+}
+#if CONFIG_IDF_TARGET_ESP32C5
+static void ota_status(void) {
+    uint8_t body[LINK_OTA_STATUS_BYTES]={0};
+    scout_put32(body,ota.session);scout_put32(body+4,ota.next);
+    body[8]=scout_link.ota_state;body[9]=scout_link.ota_error;body[10]=esp_timer_get_time()<window_until;
+    send_message(LINK_OTA_STATUS,body,sizeof(body),false);
+}
+static void ota_begin(const uint8_t *body,int64_t now) {
+    uint32_t session=scout_get32(body),size=scout_get32(body+4);
+    if(session && session==ota.session){ota_status();return;}   /* repeated BEGIN */
+    if(scout_link.ota_state==LINK_OTA_RECEIVING)ota_fail(LINK_OTA_TIMEOUT);
+    ota.session=session;ota.size=size;ota.next=0;memcpy(ota.sha,body+12,32);
+    if(!session || !link_ota_allowed(body[8],now,window_until))ota_fail(LINK_OTA_DENIED);
+    else if(!(ota.part=esp_ota_get_next_update_partition(NULL)))ota_fail(LINK_OTA_NO_SLOT);
+    else if(!size || size>ota.part->size)ota_fail(LINK_OTA_TOO_BIG);
+    /* Sequential writes erase each sector as it is reached, so BEGIN answers at once. */
+    else if(esp_ota_begin(ota.part,OTA_WITH_SEQUENTIAL_WRITES,&ota.handle)!=ESP_OK)ota_fail(LINK_OTA_FLASH);
+    else {
+        ota.open=true;ota.hash=psa_hash_operation_init();
+        ota.hashing=psa_hash_setup(&ota.hash,PSA_ALG_SHA_256)==PSA_SUCCESS;
+        if(!ota.hashing)ota_fail(LINK_OTA_FLASH);
+        else {ota.last=now;ota_set(LINK_OTA_RECEIVING,LINK_OTA_OK);printf("SCOUT OTA receiving %lu bytes\n",(unsigned long)size);}
+    }
+    ota_status();
+}
+static void ota_data(const uint8_t *body,unsigned length,int64_t now) {
+    if(scout_get32(body)!=ota.session)return;
+    if(scout_link.ota_state!=LINK_OTA_RECEIVING){ota_status();return;}
+    uint32_t offset=scout_get32(body+4);unsigned bytes=length-8;ota.last=now;
+    if(offset==ota.next && bytes && offset+bytes<=ota.size) {
+        if(esp_ota_write(ota.handle,body+8,bytes)!=ESP_OK || psa_hash_update(&ota.hash,body+8,bytes)!=PSA_SUCCESS)ota_fail(LINK_OTA_FLASH);
+        else ota.next+=bytes;
+    }
+    if(scout_link.ota_state==LINK_OTA_RECEIVING && ota.next==ota.size) {
+        uint8_t digest[32];size_t size=0;
+        bool same=psa_hash_finish(&ota.hash,digest,sizeof(digest),&size)==PSA_SUCCESS && size==32 && !memcmp(digest,ota.sha,32);
+        ota.hashing=false;
+        if(!same)ota_fail(LINK_OTA_HASH);
+        else {
+            esp_err_t error=esp_ota_end(ota.handle);ota.open=false;   /* verifies the image */
+            if(error!=ESP_OK)ota_fail(LINK_OTA_IMAGE);
+            else if(esp_ota_set_boot_partition(ota.part)!=ESP_OK)ota_fail(LINK_OTA_FLASH);
+            else {ota_set(LINK_OTA_DONE,LINK_OTA_OK);ota.restart_at=now+1500000;printf("SCOUT OTA complete, restarting\n");}
+        }
+    }
+    if(scout_link.ota_state==LINK_OTA_RECEIVING)ota_set(LINK_OTA_RECEIVING,LINK_OTA_OK);
+    ota_status();
+}
+#endif
 void scout_link_init(void) {
 #if CONFIG_IDF_TARGET_ESP32S3
     role=LINK_S3;
@@ -151,6 +243,10 @@ void scout_link_init(void) {
             {scout_link.paired=true;memcpy(scout_link.peer,pair.mac,6);}
         nvs_close(h);
     }
+#if CONFIG_IDF_TARGET_ESP32C5
+    const gpio_config_t boot={.pin_bit_mask=1ULL<<OTA_BOOT_GPIO,.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE};
+    (void)gpio_config(&boot);
+#endif
     inbox=xQueueCreate(6,sizeof(inbox_t));
     if(!inbox){scout_link.error=ESP_ERR_NO_MEM;return;}
     esp_err_t e=esp_now_init();scout_link.error=e;if(e!=ESP_OK)return;
@@ -219,6 +315,9 @@ static void process(const inbox_t *packet,int64_t now,const scout_sweep_t *local
         peer_nonce=m.nonce;if(now-last_rx>150000)scan_until=now+470000;
         last_rx=packet->received_at;scout_link.rssi=packet->rssi;listen_until=now+20000;
         uint8_t body[SCOUT_WIRE_BYTES];scout_encode(local,body);send_message(LINK_SWEEP,body,sizeof(body),false);
+#if CONFIG_IDF_TARGET_ESP32C5
+        if(now<window_until)ota_status();   /* tells the S3 that BOOT opened the update window */
+#endif
     } else if(m.type==LINK_SWEEP && role==LINK_S3 && scout_link.paired && remote && m.length==SCOUT_WIRE_BYTES) {
         scout_sweep_t result;
         if(scout_decode(m.body,&result) && result.sequence!=remote->sequence) {*remote=result;scout_link.received++;}
@@ -252,7 +351,65 @@ static void process(const inbox_t *packet,int64_t now,const scout_sweep_t *local
         unsigned chunks=(total+LINK_RPC_CHUNK-1)/LINK_RPC_CHUNK;
         if(client.mask==(UINT64_C(1)<<chunks)-1)client.complete=true;
         last_rx=packet->received_at;
+    } else if(m.type==LINK_OTA_BEGIN && role==LINK_C5 && scout_link.paired && m.length==LINK_OTA_BEGIN_BYTES) {
+#if CONFIG_IDF_TARGET_ESP32C5
+        peer_nonce=m.nonce;last_rx=packet->received_at;listen_until=now+3000000;ota_begin(m.body,now);
+#endif
+    } else if(m.type==LINK_OTA_DATA && role==LINK_C5 && scout_link.paired && m.length>8 && m.length<=8+LINK_OTA_CHUNK) {
+#if CONFIG_IDF_TARGET_ESP32C5
+        peer_nonce=m.nonce;last_rx=packet->received_at;listen_until=now+3000000;ota_data(m.body,m.length,now);
+#endif
+    } else if(m.type==LINK_OTA_STATUS && role==LINK_S3 && scout_link.paired && m.length==LINK_OTA_STATUS_BYTES) {
+        peer_nonce=m.nonce;last_rx=packet->received_at;
+#if !CONFIG_IDF_TARGET_ESP32C5
+        if(m.body[10])window_seen_at=now;
+#endif
+        if(scout_link.ota_state==LINK_OTA_RECEIVING && scout_get32(m.body)==ota.session) {
+            ota.acked=true;ota.last=now;ota.retry=0;
+            uint32_t next=scout_get32(m.body+4);if(next>ota.next && next<=ota.size)ota.next=next;
+            if(m.body[8]==LINK_OTA_FAILED)ota_fail(m.body[9]);
+            else if(m.body[8]==LINK_OTA_DONE){ota.next=ota.size;ota_set(LINK_OTA_DONE,LINK_OTA_OK);printf("SCOUT OTA C5 updated\n");}
+            else ota_set(LINK_OTA_RECEIVING,LINK_OTA_OK);
+        }
     }
+}
+#if !CONFIG_IDF_TARGET_ESP32C5
+/* Stop-and-wait: one chunk in flight, resent until the C5 reports the next offset. */
+static void ota_send(int64_t now) {
+    if(now-ota.last>10000000){ota_fail(LINK_OTA_TIMEOUT);return;}
+    if(now<ota.retry)return;
+    if(!ota.acked || ota.next>=ota.size) {   /* a repeated BEGIN also fetches the final status */
+        uint8_t body[LINK_OTA_BEGIN_BYTES]={0};
+        scout_put32(body,ota.session);scout_put32(body+4,ota.size);body[8]=ota.flags;memcpy(body+12,ota.sha,32);
+        send_message(LINK_OTA_BEGIN,body,sizeof(body),false);ota.retry=now+300000;return;
+    }
+    uint8_t body[8+LINK_OTA_CHUNK];unsigned bytes=ota.size-ota.next;
+    if(bytes>LINK_OTA_CHUNK)bytes=LINK_OTA_CHUNK;
+    scout_put32(body,ota.session);scout_put32(body+4,ota.next);memcpy(body+8,ota.image+ota.next,bytes);
+    send_message(LINK_OTA_DATA,body,8+bytes,false);ota.retry=now+150000;
+}
+#endif
+bool scout_link_ota_start(bool confirmed) {
+#if CONFIG_IDF_TARGET_ESP32C5
+    (void)confirmed;return false;
+#else
+    if(scout_link.ota_state==LINK_OTA_RECEIVING)return false;
+    ota.next=ota.size=0;
+    if(!scout_link.ready || !scout_link.paired || !peer_nonce){ota_set(LINK_OTA_FAILED,LINK_OTA_OFFLINE);return false;}
+    static const esp_partition_t *part;static esp_partition_mmap_handle_t map;
+    if(!part)part=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_ANY,"c5fw");
+    if(part && !ota.image) {
+        const void *mapped=NULL;
+        if(esp_partition_mmap(part,0,part->size,ESP_PARTITION_MMAP_DATA,&mapped,&map)==ESP_OK)ota.image=mapped;
+    }
+    unsigned size=ota.image?link_esp_image_size(ota.image,part->size,OTA_CHIP_ID):0;size_t hashed=0;
+    if(!size || psa_crypto_init()!=PSA_SUCCESS ||
+       psa_hash_compute(PSA_ALG_SHA_256,ota.image,size,ota.sha,sizeof(ota.sha),&hashed)!=PSA_SUCCESS || hashed!=32)
+        {ota_set(LINK_OTA_FAILED,LINK_OTA_NO_IMAGE);return false;}
+    ota.session=esp_random()|1u;ota.size=size;ota.next=0;ota.flags=confirmed?LINK_OTA_CONFIRMED:0;ota.acked=false;
+    ota.last=esp_timer_get_time();ota.retry=0;ota_set(LINK_OTA_RECEIVING,LINK_OTA_OK);
+    printf("SCOUT OTA sending %u bytes to the C5\n",size);return true;
+#endif
 }
 static void server_step(int64_t now) {
 #if CONFIG_IDF_TARGET_ESP32C5
@@ -274,12 +431,24 @@ static void server_step(int64_t now) {
 }
 bool scout_link_step(int64_t now,const scout_sweep_t *local,scout_sweep_t *remote,bool paused) {
     if(!scout_link.ready)return false;
-    if(paused){packet_mode=false;return false;}
+#if CONFIG_IDF_TARGET_ESP32C5
+    if(gpio_get_level(OTA_BOOT_GPIO)==0) {
+        if(!boot_down_at)boot_down_at=now;
+        else if(now-boot_down_at>=LINK_OTA_HOLD_US && now>=window_until)
+            {window_until=now+LINK_OTA_WINDOW_US;printf("SCOUT OTA window open for 60 s\n");}
+    } else boot_down_at=0;
+    if(scout_link.ota_state==LINK_OTA_RECEIVING && now-ota.last>15000000)ota_fail(LINK_OTA_TIMEOUT);
+    if(scout_link.ota_state==LINK_OTA_DONE && now>=ota.restart_at)esp_restart();
+#else
+    scout_link.c5_window=window_seen_at && now-window_seen_at<2000000;
+#endif
+    bool ota_busy=scout_link.ota_state==LINK_OTA_RECEIVING || (role==LINK_C5 && scout_link.ota_state==LINK_OTA_DONE);
+    if(paused && !ota_busy){packet_mode=false;return false;}
     bool window=server.active || now<listen_until || now%500000>=400000;
     if(role==LINK_C5 && !server.active && last_rx && now-last_rx<2000000)window=now<listen_until || now>=scan_until;
     /* Reacquisition occasionally spans an entire peer cycle, avoiding phase lockout. */
     if(role==LINK_C5 && now-last_rx>=2000000 && now%5000000<600000)window=true;
-    if(scout_link_hold)window=true;
+    if(scout_link_hold || ota_busy)window=true;
     if(uxQueueMessagesWaiting(inbox)>0){window=true;if(listen_until<now+20000)listen_until=now+20000;}
     enter_packet(window);
     inbox_t packet;while(xQueueReceive(inbox,&packet,0))process(&packet,now,local,remote);
@@ -303,7 +472,10 @@ bool scout_link_step(int64_t now,const scout_sweep_t *local,scout_sweep_t *remot
                 send_message(LINK_PAIR,request,sizeof(request),true);pair_retry=now+100000;
             }
         }
-        if(role==LINK_S3 && scout_link.paired && peer_nonce && now-last_poll>=20000) {
+#if !CONFIG_IDF_TARGET_ESP32C5
+        if(scout_link.ota_state==LINK_OTA_RECEIVING)ota_send(now);
+#endif
+        if(role==LINK_S3 && scout_link.paired && peer_nonce && now-last_poll>=20000 && scout_link.ota_state!=LINK_OTA_RECEIVING) {
             if(pending_commit)send_message(LINK_COMMIT,NULL,0,false);
             send_message(LINK_POLL,NULL,0,false);last_poll=now;
         }

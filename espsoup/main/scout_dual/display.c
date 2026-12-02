@@ -201,6 +201,7 @@ static void tap(int x,int y) {
     else if(action==UI_PAIR_MODE)scout_link_set_mode(scout_link.mode==LINK_AUTO?LINK_CONFIRM:LINK_AUTO);
     else if(action==UI_PAIR_CONFIRM){if(scout_link.candidate)scout_link_confirm();else scout_link_pair_window();}
     else if(action==UI_PAIR_FORGET)scout_link_forget();
+    else if(action==UI_OTA_START)(void)scout_link_ota_start(true);
     else if(action==UI_AUDIO_TOGGLE)scout_audio_enable(!scout_audio_enabled);
     else if(action==UI_AUDIO_LOW)scout_audio_test(0);
     else if(action==UI_AUDIO_HIGH)scout_audio_test(1);

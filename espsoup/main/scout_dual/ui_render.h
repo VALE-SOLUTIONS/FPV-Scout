@@ -226,8 +226,17 @@ static void render_link(void) {
     snprintf(line,sizeof(line),"%02X:%02X:%02X:%02X:%02X:%02X",mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]);
     device_text(18,144,line,CYD_RGB(145,161,182),CYD_FONT_SMALL);
     device_button(16,174,208,scout_link.pairing?"Pairing...":scout_link.candidate?"Confirm this C5":"Open pairing window",scout_link.candidate);
-    device_button(16,218,208,"Forget paired C5",false);device_button(16,278,208,"Geiger sound",false);
-    if(scout_link.error){snprintf(line,sizeof(line),"Link error: %d",scout_link.error);device_text(18,258,line,CYD_YELLOW,CYD_FONT_SMALL);}
+    device_button(16,218,208,"Forget paired C5",false);
+    const bool updating=scout_link.ota_state==LINK_OTA_RECEIVING;
+    device_button(16,278,100,updating?"Updating":"Update C5",updating || scout_link.c5_window);device_button(124,278,100,"Sound",false);
+    if(updating) {
+        snprintf(line,sizeof(line),"Updating C5 %lu%% - keep both on",
+                 (unsigned long)(scout_link.ota_total?(uint64_t)scout_link.ota_done*100/scout_link.ota_total:0));
+        device_text(18,258,line,CYD_RGB(64,218,190),CYD_FONT_SMALL);
+    } else if(scout_link.ota_state==LINK_OTA_DONE)device_text(18,258,"C5 updated, restarting",CYD_RGB(64,218,190),CYD_FONT_SMALL);
+    else if(scout_link.ota_state==LINK_OTA_FAILED)device_text(18,258,link_ota_error_text(scout_link.ota_error),CYD_YELLOW,CYD_FONT_SMALL);
+    else if(scout_link.c5_window)device_text(18,258,"C5 BOOT window open",CYD_RGB(64,218,190),CYD_FONT_SMALL);
+    else if(scout_link.error){snprintf(line,sizeof(line),"Link error: %d",scout_link.error);device_text(18,258,line,CYD_YELLOW,CYD_FONT_SMALL);}
 }
 static void ui_render(const scout_sweep_t *local,bool remote_live,int64_t now) {
     rectangle(0,0,WIDTH,HEIGHT,BG);
@@ -249,6 +258,12 @@ static void ui_render(const scout_sweep_t *local,bool remote_live,int64_t now) {
         cyd_label(28,103,"Forget paired C5?",CYD_WHITE,CYD_RGB(35,47,64),CYD_FONT_UI);
         cyd_label(28,132,"Both boards must pair again",CYD_GREY,CYD_RGB(35,47,64),CYD_FONT_SMALL);
         device_button(25,164,88,"Cancel",false);device_button(127,164,88,"Forget",true);return;
+    }
+    if(ui.confirm_ota && ui.page==UI_LINK) {
+        scout_round(16,86,208,124,9,CYD_RGB(35,47,64));
+        cyd_label(28,103,"Update C5 firmware?",CYD_WHITE,CYD_RGB(35,47,64),CYD_FONT_UI);
+        cyd_label(28,132,"Keep both boards powered",CYD_GREY,CYD_RGB(35,47,64),CYD_FONT_SMALL);
+        device_button(25,164,88,"Cancel",false);device_button(127,164,88,"Update",true);return;
     }
     if(ui.confirm_clear || ui.confirm_forget) {
         box(16,86,208,124,rgb(35,47,64));centered(120,103,ui.confirm_forget?"Forget paired C5?":"Clear signal history?",INK,1);

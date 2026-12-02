@@ -22,7 +22,43 @@ static inline void link_unpack_iq20(uint32_t *samples,unsigned n) {
     }
 }
 enum {LINK_S3=1,LINK_C5=2};
-enum {LINK_HELLO=1,LINK_PAIR,LINK_ACK,LINK_COMMIT,LINK_POLL,LINK_SWEEP,LINK_REQUEST,LINK_CHUNK,LINK_FORGET};
+enum {LINK_HELLO=1,LINK_PAIR,LINK_ACK,LINK_COMMIT,LINK_POLL,LINK_SWEEP,LINK_REQUEST,LINK_CHUNK,LINK_FORGET,
+      LINK_OTA_BEGIN,LINK_OTA_DATA,LINK_OTA_STATUS};
+/* C5 firmware update over the paired link. BEGIN: session, size, flags, SHA-256 of the image.
+ * DATA: session, offset, bytes. STATUS: session, next offset, state, error, C5 update window. */
+#define LINK_OTA_CHUNK 1360u
+#define LINK_OTA_BEGIN_BYTES 44u
+#define LINK_OTA_STATUS_BYTES 12u
+#define LINK_OTA_CONFIRMED 1u          /* the user confirmed "Update C5" on the watch */
+#define LINK_OTA_WINDOW_US 60000000    /* BOOT held on the C5 opens updates for 60 s */
+#define LINK_OTA_HOLD_US 3000000
+enum {LINK_OTA_IDLE,LINK_OTA_RECEIVING,LINK_OTA_DONE,LINK_OTA_FAILED};
+enum {LINK_OTA_OK,LINK_OTA_DENIED,LINK_OTA_NO_SLOT,LINK_OTA_TOO_BIG,LINK_OTA_FLASH,LINK_OTA_HASH,LINK_OTA_IMAGE,
+      LINK_OTA_NO_IMAGE,LINK_OTA_OFFLINE,LINK_OTA_TIMEOUT};
+static inline const char *link_ota_error_text(unsigned error) {
+    static const char *const text[]={"OK","C5 refused: hold its BOOT 3 s","C5 needs one USB flash first",
+        "Image too large for C5","C5 flash write failed","Image hash mismatch","C5 rejected the image",
+        "No C5 image on this device","C5 not connected","C5 stopped responding"};
+    return error<sizeof(text)/sizeof(text[0])?text[error]:"Unknown error";
+}
+/* Physical gate: the watch user confirmed, or the C5's own BOOT window is open. */
+static inline bool link_ota_allowed(unsigned flags,int64_t now,int64_t window_until) {
+    return (flags&LINK_OTA_CONFIRMED) || now<window_until;
+}
+/* Length of an ESP-IDF app image (header, segments, checksum padding, appended SHA-256), 0 if malformed. */
+static inline unsigned link_esp_image_size(const uint8_t *image,unsigned available,unsigned chip_id) {
+    if(available<24 || image[0]!=0xE9 || !image[1] || image[1]>16 || (image[12]|(unsigned)image[13]<<8)!=chip_id)return 0;
+    unsigned at=24;
+    for(unsigned segment=0;segment<image[1];segment++) {
+        if(at+8>available)return 0;
+        unsigned length=scout_get32(image+at+4);
+        if(length>available || at+8+length>available)return 0;
+        at+=8+length;
+    }
+    at=(at+16)&~15u;                   /* checksum byte, then pad to 16 */
+    if(image[23])at+=32;               /* hash_appended */
+    return at<=available?at:0;
+}
 enum {LINK_CONFIRM=0,LINK_AUTO=1};
 typedef struct {
     uint8_t type,role;
@@ -44,7 +80,7 @@ static inline bool link_decode(const uint8_t *p,unsigned length,link_message_t *
     if(!p || length<LINK_HEADER+4 || memcmp(p,"FSC2",4) || p[6]!=1 || p[7] || p[22] || p[23])return false;
     unsigned n=p[20]|(unsigned)p[21]<<8;
     if(n>LINK_MAX_BODY || length!=LINK_HEADER+n+4 || scout_get32(p+LINK_HEADER+n)!=scout_crc32(p,LINK_HEADER+n))return false;
-    if(p[4]<LINK_HELLO || p[4]>LINK_FORGET || p[5]<LINK_S3 || p[5]>LINK_C5)return false;
+    if(p[4]<LINK_HELLO || p[4]>LINK_OTA_STATUS || p[5]<LINK_S3 || p[5]>LINK_C5)return false;
     *m=(link_message_t){p[4],p[5],scout_get32(p+8),scout_get32(p+12),scout_get32(p+16),(uint16_t)n,p+LINK_HEADER};
     return true;
 }

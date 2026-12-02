@@ -30,6 +30,10 @@ static void console_poll(void) {
                 else if(!strcmp(line,"LINK MODE 1"))scout_link_set_mode(LINK_AUTO);
                 else if(!strcmp(line,"LINK HOLD 1"))scout_link_hold=true;
                 else if(!strcmp(line,"LINK HOLD 0"))scout_link_hold=false;
+                else if(!strcmp(line,"LINK OTA"))(void)scout_link_ota_start(true);
+                else if(!strcmp(line,"LINK OTA?"))
+                    printf("LINK OTA state=%u error=%u (%s) done=%lu total=%lu window=%u\n",scout_link.ota_state,scout_link.ota_error,
+                           link_ota_error_text(scout_link.ota_error),(unsigned long)scout_link.ota_done,(unsigned long)scout_link.ota_total,scout_link.c5_window);
                 else if(!strcmp(line,"LINK STATE"))
                     printf("LINK STATE ready=%u paired=%u online=%u candidate=%u mode=%u error=%d rx=%lu tx=%lu packets=%lu tx_ok=%lu tx_failed=%lu hold=%u\n",
                            scout_link.ready,scout_link.paired,scout_link.online,scout_link.candidate,scout_link.mode,scout_link.error,

@@ -8,6 +8,9 @@ typedef struct {
     uint8_t peer[6],candidate_mac[6];
     int error,rssi;
     uint32_t received,sent,rx_packets,tx_ok,tx_failed;
+    bool c5_window;                     /* S3: the C5 reports its BOOT update window open */
+    unsigned ota_state,ota_error;       /* LINK_OTA_* */
+    uint32_t ota_done,ota_total;        /* bytes */
 } scout_link_state_t;
 extern scout_link_state_t scout_link;
 void scout_link_init(void);
@@ -18,5 +21,8 @@ void scout_link_set_mode(unsigned mode);
 void scout_link_confirm(void);
 void scout_link_forget(void);
 void scout_link_pair_window(void);
+/* S3: send the C5 image stored in the "c5fw" partition. confirmed = the user confirmed it on this
+ * device; otherwise the C5 accepts only while its BOOT window is open. False with ota_error set. */
+bool scout_link_ota_start(bool confirmed);
 /* Same raw IQ10 words as the local backend; null on success, bounded failure. */
 const char *scout_link_snapshot(unsigned mhz,unsigned n,unsigned rate,uint32_t *out,unsigned *elapsed,int64_t *capture_t0);
