@@ -41,6 +41,10 @@ diode, so nothing drains the cell while switched off.
   regulator brings it down; near empty the rail sags a little and the C5 keeps running to about 3.0 V.
 - Don't reuse a cell that is swollen or dented, or that reads below 2.5 V before charging.
 
+**Testing on USB without the battery:** skip the cell, charger, switch, diode and divider. Take
+the JHEMCU +5V from vin and tie IO4 to GND. A floating IO4 can read as a low cell and give a false
+red blink. With IO4 grounded the battery features stay off.
+
 IO2, IO3 and the UART pins stay free. The board's own user LED is IO23.
 
 ## Controls
