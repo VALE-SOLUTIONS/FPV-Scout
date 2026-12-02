@@ -15,7 +15,7 @@ See the guide for radio sharing and hardware limits.
 
 The [headless C5 Mini](docs/headless-c5mini.md) needs no screen: a NiceMCU ESP32-C5 Mini
 scans 5.8 GHz and shows hits on four LEDs and a buzzer, with a mouse-wheel encoder and a click
-switch for control, powered from USB-C.
+switch for control, running from a single Li-ion cell.
 
 ![Actual S3 Settings framebuffer](docs/img/scout-s3-ui.png)
 

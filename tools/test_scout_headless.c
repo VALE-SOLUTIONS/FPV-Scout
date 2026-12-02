@@ -1,4 +1,4 @@
-/* Headless C5 Mini logic: encoder decoding, contrast, LED bar, click rate. */
+/* Headless C5 Mini logic: encoder decoding, contrast, LED bar, click rate, battery LEDs. */
 #include <assert.h>
 #include <stdio.h>
 #include "../espsoup/main/scout_dual/headless.h"
@@ -29,6 +29,8 @@ int main(void) {
     assert(hl_click_rate(9, 10) == 0 && hl_click_rate(10, 10) == 2 && hl_click_rate(34, 10) == 30 && hl_click_rate(90, 10) == 30);
     for (unsigned c = 10; c < 40; c++) assert(hl_click_rate(c + 1, 10) >= hl_click_rate(c, 10));
 
+    assert(hl_battery_leds(3000) == 0 && hl_battery_leds(3301) == 1 && hl_battery_leds(3720) == 2 && hl_battery_leds(4149) == 3);
+    assert(hl_battery_leds(4150) == 4 && hl_battery_leds(4200) == 4);
     assert(hl_clamp_threshold(2) == HL_THRESHOLD_MIN && hl_clamp_threshold(31) == HL_THRESHOLD_MAX && hl_clamp_threshold(12) == 12);
-    puts("headless: encoder, contrast, LED bar and click rate passed");
+    puts("headless: encoder, contrast, LED bar, click rate and battery passed");
 }
