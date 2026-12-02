@@ -41,5 +41,5 @@ if(IDF_TARGET STREQUAL "esp32c5" AND CONFIG_ESPSOUP_CYD_UI)
         "#undef FF_USE_LABEL\n#define FF_USE_LABEL 0\n#endif\n")
     file(CONFIGURE OUTPUT "${fatfs_header}" CONTENT "${fatfs_exfat_config}" @ONLY)
     # Every caller must see the same FatFs struct layout as the library.
-    target_compile_options(${fatfs_lib} PUBLIC "SHELL:-include \"${fatfs_header}\"")
+    target_compile_options(${fatfs_lib} PUBLIC "$<$<COMPILE_LANGUAGE:C,CXX>:-include;${fatfs_header}>")
 endif()

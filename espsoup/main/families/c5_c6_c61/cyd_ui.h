@@ -518,10 +518,12 @@ static void scout_navigation_action(int action) {
     case SCOUT_NAV_START_PAGE: scout_next_start_page(); break;
     case SCOUT_NAV_WALLPAPER:
         cyd_wallpaper_next_file();
+        scout_menu_stale = true;
         scout.dirty = true;
         break;
     case SCOUT_NAV_WALLPAPER_MODE:
         cyd_wallpaper_next_mode();
+        scout_menu_stale = true;
         scout.dirty = true;
         break;
     case SCOUT_NAV_ORIENTATION: scout_next_orientation(); break;
@@ -1848,7 +1850,7 @@ static void scout_draw_all(int64_t now) {
     const bool buffered = cyd_frame_begin();
     /* Without a frame buffer a full clear flashes on every phase change: after the first
      * draw only the heading is redrawn here, and each card below rewrites its own rows. */
-    const bool full = buffered || scout_menu_stale || scout_wallpaper_visible();
+    const bool full = buffered || scout_menu_stale;
     scout_background(0,full ? height : row_y,bg,heading,sizeof(heading)/sizeof(heading[0]));
     scout_menu_stale = false;
     for (unsigned i = 0; i < sizeof(names)/sizeof(names[0]); ++i) {
@@ -2215,6 +2217,7 @@ static bool cyd_ui_command(const char *line) {
                 return true;
             }
             cyd_wallpaper_reload();
+            scout_menu_stale = true;
             scout.dirty = true;
         }
         char message[96];
@@ -2955,8 +2958,10 @@ static void cyd_ui_step(void) {
         return;
     }
     if (scout.page != SCOUT_SCAN_PAGE && scout_wallpaper_visible() &&
-        (scout.page == SCOUT_MENU || cyd_frame_ready()) && cyd_wallpaper_update(now))
+        (scout.page == SCOUT_MENU || cyd_frame_ready()) && cyd_wallpaper_update(now)) {
+        scout_menu_stale = true;
         scout.dirty = true;
+    }
     if (scout.page == SCOUT_BENCH) {
         scout_bench_step(now);
         if (scout.dirty || (scout_bench.pattern == PAT_BOUNCE && now-scout.last_draw>=200000))

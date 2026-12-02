@@ -324,3 +324,16 @@ No transmit or VTX-control path is included.
 - The operator confirmed the SCAN graph toggle, the live Spectrum trace, and cycling images on the microSD card. After reboot, USB status showed the selected wallpaper loaded.
 - Display-transfer checks in portrait and landscape verify that live plot updates skip the controls and that the SCAN graph toggle leaves the video region untouched. The operator confirmed that both pages stay steady.
 - Chrome loaded the offline installer without network requests. The manifest and simulated serial tests passed.
+
+
+## Menu redraw on boards without PSRAM
+
+- Reused the existing card-by-row composition to avoid clearing cards between
+  scan-phase updates. Full menu redraws remain enabled on entry, wallpaper
+  changes/reloads, animation advances and buffered displays.
+- The renderer regression watches a card pixel through every display transfer
+  across all four scan phases in portrait and landscape. The original path
+  fails and the corrected path passes, including the 172-pixel panel layout.
+- The 1.47-inch build passed and its app-only flash hash verified. Runtime
+  diagnostics reported UI ready, advancing scans and zero capture errors.
+  Physical flicker reduction still requires operator observation.

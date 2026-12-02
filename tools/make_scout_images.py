@@ -17,6 +17,7 @@ def render():
     src=(FAMILY/'cyd_ui.h').read_text()
     state=src[src.index('typedef struct { const char *name;'):src.index('static void scout_tune(')]
     state+=src[src.index('static bool scout_tuner_valid('):src.index('static void scout_tuner_apply(')]
+    state+=src[src.index('#define SCOUT_FLIP_W'):src.index('static void scout_apply_orientation(')]
     state+=src[src.index('#define SCOUT_TUNER_TAB_Y'):src.index('static int scout_tuner_column(')]
     draw=src[src.index('static int scout_corner_inset('):src.index('static void cyd_ui_init(')]
     a=draw.index('static void scout_spectrum_step(');b=draw.index('static void scout_draw_scan_channel(',a)
@@ -55,14 +56,16 @@ static bool protect_scan_controls;
 static bool watch_control;
 static uint16_t watch_color;
 enum { MALLOC_CAP_SPIRAM=1, MALLOC_CAP_8BIT=2 };
+static bool no_psram;
 static void *heap_caps_malloc(size_t size,unsigned caps) {
     assert(size==sizeof(composed) && caps==(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
-    return composed;
+    return no_psram ? NULL : composed;
 }
 static bool landscape;
 static bool wallpaper;
 static cyd_wallpaper_mode_t wallpaper_mode;
 bool cyd_landscape(void) { return landscape; }
+bool cyd_flipped(void) { return false; }
 bool cyd_wallpaper_active(void) { return wallpaper; }
 bool cyd_wallpaper_update(int64_t now) { (void)now; return wallpaper; }
 cyd_wallpaper_mode_t cyd_wallpaper_mode(void) { return wallpaper_mode; }
@@ -327,6 +330,28 @@ int main(int argc,char **argv) {
         scout_draw_spectrum_page(2200000);
         update_top=update_bottom=0;
     }
+    /* A no-PSRAM board must never erase a menu card with wallpaper between updates. */
+    no_psram=true;
+    frame_buf=NULL;
+    wallpaper=true;
+    wallpaper_mode=CYD_WALLPAPER_MAIN;
+    scout.page=SCOUT_MENU;
+    for(int rotation=0;rotation<2;rotation++) {
+        landscape=rotation!=0;
+        scout_menu_stale=true;
+        scout_draw_all(3000000);
+        watch_x=cyd_width()-22;
+        watch_y=(SCOUT_SHORT ? 38 : SCOUT_ALL_ROW_Y)+12;
+        watch_color=canvas[watch_y*cyd_width()+watch_x];
+        assert(watch_color==CYD_RGB(17,24,35));
+        watch_control=true;
+        for(unsigned phase=0;phase<4;phase++) {
+            scout.all.phase=phase;
+            scout_draw_all(3100000+phase*100000);
+        }
+        watch_control=false;
+    }
+    puts("PASS: no-PSRAM menu cards stay visible across all scan phases in both orientations");
     puts("PASS: both orientations, steady controls on GIF redraw, and live plot transfers skip controls and video");
     return 0;
 }
@@ -335,7 +360,7 @@ int main(int argc,char **argv) {
     with tempfile.TemporaryDirectory(prefix='scout-preview-') as tmp:
         temp=Path(tmp)
         (temp/'esp_err.h').write_text('typedef int esp_err_t;\n')
-        (temp/'sdkconfig.h').write_text('#define CONFIG_CYD_C5_BAND_LINES 4\n')
+        (temp/'sdkconfig.h').write_text('#define CONFIG_CYD_C5_BAND_LINES 4\n#define CONFIG_CYD_C5_BUZZER_GPIO -1\n')
         (temp/'preview.c').write_text(harness)
         includes=[temp,COMP/'include',FAMILY]
         composite=[str(FAMILY/'composite'/name) for name in ('cvbs.c','patterns.c')]
