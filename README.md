@@ -1,5 +1,9 @@
 # FPV Scout - RockBase NM-CYD-C5
 
+The local `amoled206-voice` target adds the [Waveshare 2.06-inch AMOLED port](docs/amoled206.md),
+including native-panel touch mapping, PMU battery voltage and optional offline
+female synthesized warning callouts. Voice alerts default to Off.
+
 The `FPVScout-S3-C5` branch includes a [dual-board port](docs/s3-c5.md): a
 Waveshare 1.69-inch S3 touch display scans 2.4 GHz while a C5 Mini scans 5.8 GHz.
 Encrypted ESP-NOW carries reports and remote IQ; UART is an optional sweep link.
@@ -38,7 +42,7 @@ To try the controls before installing, [download the offline simulator](https://
 - **Fullscreen video** hides the controls with one tap and keeps a transparent frequency, RSSI and LQ overlay. Tap again to return to the scanner.
 - **Analog signal readouts** show the channel, frequency, video format, relative signal strength (RSSI) and valid-sync percentage (LQ).
 - **Digital video alerts** flag wideband activity as **Digital signal** and show experimental **Likely DJI O4** or **Likely Avatar** matches when the timing fits.
-- **Scan graph** switches between a live sweep and a waterfall when tapped. Both span 5.362–5.945 GHz, with 5.8 GHz centered and a marker at the tuned frequency.
+- **Scan graph** switches between a live sweep and a waterfall when tapped. Both span 5.362â€“5.945 GHz, with 5.8 GHz centered and a marker at the tuned frequency.
 - **Spectrum mode** shows a live trace, peak frequency and scrolling waterfall for 2.4 GHz or 5.8 GHz. **Hold** pauses the display.
 - **Control Link Scanner** shows a 2.4 GHz waterfall and experimental ExpressLRS LoRa and DJI OcuSync alerts, with repeatability, RSSI and LQ readouts.
 - **RemoteID Check** listens for Wi-Fi Beacon, Wi-Fi NAN and Bluetooth LE broadcasts. Recent reports show the broadcast ID when available, transport, signal strength and age.

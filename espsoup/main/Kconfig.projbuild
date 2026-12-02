@@ -1,3 +1,8 @@
+config SCOUT_BOARD_AMOLED206
+    bool "Waveshare ESP32-S3-Touch-AMOLED-2.06"
+    depends on IDF_TARGET_ESP32S3
+    default n
+
 menu "FPVScout S3-C5 UART link"
     config SCOUT_LINK_TX
         int "UART1 TX GPIO"

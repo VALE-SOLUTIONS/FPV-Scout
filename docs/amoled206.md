@@ -1,0 +1,92 @@
+# Waveshare ESP32-S3-Touch-AMOLED-2.06
+
+Experimental FPVScout target: 410 x 502 CO5300 QSPI AMOLED, FT3168 touch,
+32 MB flash and 8 MB PSRAM. Reuses the S3 main UI, local 2.4 GHz receiver,
+optional C5 remote 5.8 GHz receiver, log, pairing and sound controls.
+The logical UI is scaled to the panel; touch uses the inverse mapping in
+portrait and landscape. A dedicated status strip keeps voltage and C5 state
+clear of page controls.
+
+## Build
+
+Use ESP-IDF 6.0.2 with its ESP32-S3 tools, from `espsoup`:
+
+```powershell
+idf.py -B build-amoled206 -DIDF_TARGET=esp32s3 -DSCOUT_DUAL=ON `
+  '-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.defaults.scout-s3;sdkconfig.defaults.scout-amoled206' build
+```
+
+Save and verify a full 32 MB backup of the intended board first. The factory
+application is replaced. Target outputs supply their own flash offsets; use
+`flasher_args.json` / `flash_args`. Do not use the 1.69-inch image or its display
+pin initialization on this board. The 1.69 target remains the default S3 board.
+
+## Optional vocal warnings
+
+Open Home -> Sound (or Settings -> Geiger sound). `Voice: Off/On` saves a
+separate voice preference; `Test` explicitly plays a sample even with voice
+off. Default is Off. Signal clicks have their own existing mute/pack controls.
+Voice playback takes priority over signal clicks and runs in an I2S task.
+No microphone recording, network speech service or voice cloning is used.
+Samples are locally synthesized with Microsoft Zira at 16 kHz, mono, PCM16.
+
+Callouts cover low battery (<=3.40 V), critical battery (<=3.25 V), a previously
+connected paired C5 missing for >=3 seconds, confirmed analog video, digital
+radio activity, control-link activity, and recent Remote ID reports. They
+report receiver observations, not threat, identity assurance, bearing or range.
+Invalid/missing battery measurements do not generate low-battery warnings.
+Critical battery has the highest scheduling priority; repeats are limited to
+30 seconds for critical battery and 60 seconds for each other category. A
+bounded playback queue drops excess requests rather than accumulating speech.
+This experimental annunciator is not a flight instrument or safety system.
+
+USB diagnostics: `UI VOICE?`, `UI VOICE 0`, `UI VOICE 1`, `UI VOICE TEST`,
+`UI BATTERY`, `UI FRAME` (native RGB565 panel image).
+
+## Hardware sources and reuse
+
+Official Waveshare examples pinned to revision
+`3de8684cc3b27a8b6aa920157ecf399287528181`:
+https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-2.06
+
+- QSPI panel pins and initialization: factory BSP
+  `examples/factory/components/waveshare__esp32_s3_touch_amoled_2_06`.
+- ES8311 driver: `examples/arduino/examples/08_ES8311`, original Espressif
+  Apache-2.0 notices retained. Only its bus-access functions are adapted to
+  the existing ESP-IDF I2C-master bus; codec initialization follows the example.
+- AXP2101 battery ADC fields: vendor XPowersLib and board schematic.
+  Charger/power-rail settings are retained; only voltage measurement channels
+  are enabled. Unconnected battery reports unavailable, not a nominal voltage.
+
+## Validation
+
+Host tests cover every physical pixel's inverse mapping in both orientations,
+bounds, missing battery, warning priority and cooldowns, and link-loss grace.
+Hardware flash, UI, audio and physical touch checks are tracked separately;
+passing host tests is not acoustic or RF classification validation.
+
+### Device checks for this revision
+
+- Full 32 MB original flash backup matched the device digest before any write.
+- Initial bootloader, partition and app writes and final app-only update each
+  passed flash-hash verification; 1,867,360-byte app fits the 3 MB partition.
+- Hardware reported panel 410x502, touch address 0x38, PMU 0x34, calibrated PMU
+  battery voltage around 4.13 V, UI ready and zero raw capture errors.
+- Native framebuffer confirmed Audio controls, Off/On and Test buttons, and
+  status labels inset from the rounded corners.
+- An injected tap on the rendered Voice button enabled it. A reboot reported
+  `voice=1`; voice was then turned Off and remained Off after the final update.
+- Explicit preview reached the playback task (`played=1`, `dropped=0`) with no
+  codec/I2S driver error. Physical audibility, voice quality, real finger touch
+  and external-meter battery accuracy still require user confirmation.
+- The standalone S3 scans 2.4 GHz. 5.8 GHz requires the existing optional C5
+  remote receiver; this board has not been paired with one in these checks.
+
+Regenerate PCM with `tools/make_betty_voice.ps1` on Windows with Microsoft Zira.
+The generated files are raw 16 kHz PCM16 mono, not WAV containers.
+
+The board has a physical SD slot, but this initial port retains the common
+S3 build's disabled SD/export/wallpaper backend. No SD-card functionality,
+continuous video performance or real-transmitter identification is claimed.
+Shared S3 UI/render and touch-filter host regressions also passed. A USB-injected
+Back tap returned from Audio to Home, where the display was left.

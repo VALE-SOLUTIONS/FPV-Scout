@@ -6,6 +6,10 @@
 #include "battery.h"
 #include "viewport.h"
 #include "touch_input.h"
+#if CONFIG_SCOUT_BOARD_AMOLED206
+#include "board206.h"
+#include "voice206.h"
+#endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #define SCOUT_S3_PORT 1
@@ -48,7 +52,7 @@ static void touch_task(void *unused) {
         portENTER_CRITICAL(&touch_mux);expired=now-touch_visual.at>60000 || (contact.tracking && !touch_visual.down);portEXIT_CRITICAL(&touch_mux);
         if(read || expired) {
             int x=read?((data[1]&15)<<8)|data[2]:contact.end_x,y=read?((data[3]&15)<<8)|data[4]:contact.end_y;
-            bool down=read && (data[0]&15)==1 && x<240 && y<280;
+            bool down=read && (data[0]&15)==1 && x<PANEL_W && y<PANEL_H;
             touch_event_t event;bool accepted=scout_contact_sample(&contact,down,x,y,now,&event);
             portENTER_CRITICAL(&touch_mux);
             touch_visual.down=down;touch_visual.at=now;
@@ -68,19 +72,26 @@ static void command(uint8_t cmd,const uint8_t *data,unsigned size) {
     gpio_set_level(4,0);ESP_ERROR_CHECK(spi_device_polling_transmit(lcd,&t));gpio_set_level(4,1);
     if(size) {spi_transaction_t d={.length=8*size,.tx_buffer=data};ESP_ERROR_CHECK(spi_device_polling_transmit(lcd,&d));}
 }
-static uint16_t status_pixels[280*STATUS_HEIGHT];
+static uint16_t status_pixels[PANEL_H*STATUS_HEIGHT];
 static void status_render(void) {
     touch_feedback_prepare();
-    unsigned width=cyd_landscape()?280:240;char battery[24];int64_t now=esp_timer_get_time();
+    unsigned width=cyd_landscape()?PANEL_H:PANEL_W;char battery[24];int64_t now=esp_timer_get_time();
     bool valid=scout_battery_valid(&scout_battery,now);
     if(valid)snprintf(battery,sizeof(battery),"BAT %d.%02dV",scout_battery.millivolts/1000,(scout_battery.millivolts%1000)/10);
     else snprintf(battery,sizeof(battery),"BAT --");
+#if CONFIG_SCOUT_BOARD_AMOLED206
+    const cyd_font_t status_font=CYD_FONT_UI;
+    const unsigned status_margin=48;
+#else
+    const cyd_font_t status_font=CYD_FONT_SMALL;
+    const unsigned status_margin=8;
+#endif
     const char *link=status_live?"C5 connected":status_paused?"C5 paused":"C5 waiting";
     for(unsigned y=0;y<STATUS_HEIGHT;y++) {
         uint16_t *row=status_pixels+y*width;for(unsigned x=0;x<width;x++)row[x]=CYD_RGB(10,14,20);
-        cyd_label_overlay_row(row,0,y,width,width-8-cyd_label_width(battery,CYD_FONT_SMALL),2,battery,valid && scout_battery.millivolts<3400?CYD_RED:CYD_WHITE,CYD_FONT_SMALL);
-        cyd_label_overlay_row(row,0,y,width,8,2,link,status_live?CYD_GREEN:status_paused?CYD_YELLOW:CYD_RED,CYD_FONT_SMALL);
-        cyd_label_overlay_row(row,0,y,width,100,2,touch_hint,CYD_RGB(64,218,190),CYD_FONT_SMALL);
+        cyd_label_overlay_row(row,0,y,width,width-status_margin-cyd_label_width(battery,status_font),2,battery,valid && scout_battery.millivolts<3400?CYD_RED:CYD_WHITE,status_font);
+        cyd_label_overlay_row(row,0,y,width,status_margin,2,link,status_live?CYD_GREEN:status_paused?CYD_YELLOW:CYD_RED,status_font);
+        cyd_label_overlay_row(row,0,y,width,width/2-16,2,touch_hint,CYD_RGB(64,218,190),CYD_FONT_SMALL);
     }
 }
 static uint16_t physical_pixel(unsigned px,unsigned py) {
@@ -93,10 +104,17 @@ static uint16_t physical_pixel(unsigned px,unsigned py) {
             color=scout_touch_tint(color,CYD_RGB(64,218,190),shade_alpha);
         return color;
     }
-    return landscape?status_pixels[(STATUS_HEIGHT-1-px)*280+py]:status_pixels[py*240+px];
+    return landscape?status_pixels[(STATUS_HEIGHT-1-px)*PANEL_H+py]:status_pixels[py*PANEL_W+px];
 }
 static void flush(void) {
     status_render();
+#if CONFIG_SCOUT_BOARD_AMOLED206
+    for(unsigned y=0;y<PANEL_H;y+=ROWS) {
+        unsigned rows=PANEL_H-y<ROWS?PANEL_H-y:ROWS;
+        for(unsigned r=0;r<rows;r++)for(unsigned x=0;x<PANEL_W;x++)transfer[r*PANEL_W+x]=physical_pixel(x,y+r);
+        board206_blit(y,rows,transfer);
+    }
+#else
     uint8_t col[]={0,0,0,239},row[]={0,20,1,43};
     command(0x2a,col,sizeof(col));command(0x2b,row,sizeof(row));command(0x2c,NULL,0);
     for(unsigned y=0;y<280;y+=ROWS) {
@@ -104,6 +122,7 @@ static void flush(void) {
         for(unsigned r=0;r<rows;r++)for(unsigned x=0;x<240;x++)transfer[r*240+x]=physical_pixel(x,y+r);
         spi_transaction_t t={.length=rows*240*16,.tx_buffer=transfer};ESP_ERROR_CHECK(spi_device_polling_transmit(lcd,&t));
     }
+#endif
 }
 static void clear_plot(void) {
     memset(history,SCOUT_MISSING,sizeof(history));memset(peaks,SCOUT_MISSING,sizeof(peaks));
@@ -111,6 +130,15 @@ static void clear_plot(void) {
 static void board_init(void) {
     ui_init(&ui);
     nvs_handle_t orientation;if(nvs_open("cyd",NVS_READONLY,&orientation)==ESP_OK){uint8_t value=0;(void)nvs_get_u8(orientation,"landscape",&value);nvs_close(orientation);scout_canvas_w=value==1?320:240;scout_canvas_h=value==1?240:320;}
+#if CONFIG_SCOUT_BOARD_AMOLED206
+    board206_init(&touch);
+    pixels=heap_caps_malloc(SCOUT_CANVAS_PIXELS*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    transfer=heap_caps_malloc(PANEL_W*ROWS*2,MALLOC_CAP_DMA|MALLOC_CAP_INTERNAL);
+    ESP_ERROR_CHECK(pixels && transfer?ESP_OK:ESP_ERR_NO_MEM);
+    clear_plot();rectangle(0,0,WIDTH,HEIGHT,BG);
+    label(20,100,"FPV SCOUT",INK,2);label(20,132,"AMOLED 2.06 starting",TEAL,0);
+    flush();
+#else
     output(41,1);output(15,0);output(4,1);output(8,0);
     vTaskDelay(pdMS_TO_TICKS(20));gpio_set_level(8,1);vTaskDelay(pdMS_TO_TICKS(120));
     spi_bus_config_t bus={.mosi_io_num=7,.miso_io_num=-1,.sclk_io_num=6,
@@ -131,6 +159,7 @@ static void board_init(void) {
     i2c_master_bus_handle_t i2c;ESP_ERROR_CHECK(i2c_new_master_bus(&config,&i2c));
     i2c_device_config_t dev={.dev_addr_length=I2C_ADDR_BIT_LEN_7,.device_address=0x15,.scl_speed_hz=400000};
     ESP_ERROR_CHECK(i2c_master_bus_add_device(i2c,&dev,&touch));
+#endif
     touch_events=xQueueCreate(1,sizeof(touch_event_t));ESP_ERROR_CHECK(touch_events?ESP_OK:ESP_ERR_NO_MEM);
     ESP_ERROR_CHECK(xTaskCreate(touch_task,"scout_touch",3072,NULL,5,NULL)==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
     scout_audio_init();scout_battery_init();
@@ -140,6 +169,12 @@ void scout_display_history(const scout_sweep_t *s,bool remote) {
     scout_audio_observe(remote?1:0,peak>=0 && floor!=SCOUT_MISSING?(unsigned)(s->level[peak]-floor):0,esp_timer_get_time());
 }
 static void tap(int x,int y) {
+#if CONFIG_SCOUT_BOARD_AMOLED206
+    if(ui.page==UI_AUDIO && y>=266 && y<304) {
+        if(x<160)scout_voice_enable(!scout_voice_enabled);else scout_voice_test();
+        return;
+    }
+#endif
     unsigned action=ui_tap(&ui,x,y);
     if(action==UI_CLEAR_PLOT)clear_plot();
     else if(action==UI_PAIR_MODE)scout_link_set_mode(scout_link.mode==LINK_AUTO?LINK_CONFIRM:LINK_AUTO);
