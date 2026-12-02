@@ -8,14 +8,12 @@ Status: builds and passes its host test; not yet run on hardware.
 
 ## Parts
 
-- NiceMCU ESP32-C5 Mini (ESP32-C5HF4, 4 MB flash, no PSRAM, no battery charger)
+- NiceMCU ESP32-C5 Mini (ESP32-C5HF4, 4 MB flash, no PSRAM)
 - 3-pin mechanical mouse-wheel encoder (A, common, B)
 - 2-pin mouse click switch (pins one header position apart)
 - JHEMCU LED/buzzer board (pads GND, +5V, LED, BZ−; WS2812 LEDs and an active buzzer)
 - N-MOSFET (AO3400 or 2N7002), 100 Ω and 100 kΩ resistors
-- 1S Li-ion cell (3.7 V nominal, 4.2 V full), e.g. reused from a vape
-- TP4056 charger module **with protection** (DW01 + 8205, six pads: IN+, IN−, B+, B−, OUT+, OUT−)
-- Slide switch, SS14 Schottky diode, 2 × 100 kΩ for the battery divider
+- USB-C power (phone charger or power bank)
 
 ## Wiring
 
@@ -28,20 +26,11 @@ Right: IO15, IO14 (TX), IO12 (RX), IO10, IO9, IO8, IO7, IO6, IO5.
 | Click switch | IO7 and IO5 | Plugs over IO6. IO7 is driven low as ground; IO5 reads the switch. |
 | JHEMCU LED | IO0 | WS2812 data. |
 | JHEMCU BZ− | MOSFET drain | MOSFET source to GND, gate to IO1 through 100 Ω, 100 kΩ gate to GND so it stays off during boot. |
-| JHEMCU +5V | switched battery + | The LEDs and buzzer run on 3.7–4.2 V; the buzzer is a little quieter than at 5 V. |
-| Battery sense | IO4 | Midpoint of 100 kΩ + 100 kΩ between switched battery + and GND. |
+| JHEMCU +5V / GND | vin (5V) / GND | vin carries the USB-C 5 V. |
 
-Power: cell → TP4056 B+/B−. OUT+ → slide switch → SS14 diode (band towards the C5) → **vin**.
-OUT− → GND. Take the JHEMCU +5V and the battery divider from the switch output, before the
-diode, so nothing drains the cell while switched off.
+Power: USB-C only. There is no battery in this version.
 
-- Charge through the TP4056's USB port. The C5 Mini has no charger.
-- The diode stops the C5's own USB-C feeding 5 V back into the cell when you plug it in to flash.
-- Never wire the cell to **3v3**: a full cell is 4.2 V and the C5's limit is 3.6 V. On vin the board's
-  regulator brings it down; near empty the rail sags a little and the C5 keeps running to about 3.0 V.
-- Don't reuse a cell that is swollen or dented, or that reads below 2.5 V before charging.
-
-IO2, IO3 and the UART pins stay free. The board's own user LED is IO23.
+IO2, IO3, IO4 and the UART pins stay free. The board's own user LED is IO23.
 
 ## Controls
 
@@ -49,7 +38,6 @@ IO2, IO3 and the UART pins stay free. The board's own user LED is IO23.
 |---|---|
 | Turn the wheel | Alert threshold ±2 dB (6–30 dB above the noise floor, default 10). The LEDs show it in blue for 1.5 s, with a tick per step unless muted. |
 | Click | Mute or unmute the buzzer (purple flash = muted, white = sound on). |
-| Hold 0.8 s | Battery level on the LEDs for 3 s (green; one red LED when nearly empty). |
 
 Threshold and mute are saved 2 s after the last change.
 
@@ -58,7 +46,6 @@ Threshold and mute are saved 2 s after the last change.
 - **Signal above the threshold:** 1–4 LEDs, green to red, one more LED per 6 dB. The buzzer
   clicks faster as the signal gets stronger, from 2 to 30 clicks a second.
 - **Nothing found:** one short blink every 3 s on the first LED (green, or purple when muted).
-- **Battery low (below 3.45 V):** that blink moves to the last LED and turns red.
 
 ## Build and flash
 

@@ -1,10 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Headless FPV Scout for the NiceMCU ESP32-C5 Mini: 5.8 GHz sweep -> 4 WS2812 LEDs + buzzer.
- * Mouse-wheel encoder sets the alert threshold, the click switch mutes, holding it shows the battery.
+ * Mouse-wheel encoder sets the alert threshold, the click switch mutes. USB powered.
  * Receive-only: the radio is never asked to transmit (no association, no probes, no ESP-NOW). */
 #include "scout_dual.h"
 #include "headless.h"
-#include "battery.h"
 #include "driver/gpio.h"
 #include "driver/rmt_tx.h"
 #include "driver/rmt_encoder.h"
@@ -29,7 +28,6 @@
 #define FRAME_SYMBOLS (24*LEDS+1)
 #define TICK_US 1000
 #define CLICK_US 15000
-#define HOLD_US 800000
 #define OVERLAY_US 1500000
 #define STALE_US 3000000
 
@@ -60,8 +58,8 @@ static void show(const uint32_t rgb[LEDS]) {
 static void tick(void *unused) {
     (void)unused;
     static hl_encoder_t encoder;
-    static int64_t pressed_at, overlay_until, battery_until, click_off, next_click, beat_at;
-    static bool was_down, held;
+    static int64_t pressed_at, overlay_until, click_off, next_click, beat_at;
+    static bool was_down;
     static uint32_t overlay_rgb;
     const int64_t now = esp_timer_get_time();
     unsigned threshold = atomic_load(&threshold_now);
@@ -74,9 +72,8 @@ static void tick(void *unused) {
         overlay_until = now + OVERLAY_US; overlay_rgb = 0x000018; beep = !atomic_load(&muted);
     }
     bool down = !gpio_get_level(PIN_CLICK);
-    if (down && !was_down) { pressed_at = now; held = false; }
-    if (down && !held && now - pressed_at >= HOLD_US) { held = true; battery_until = now + 2*OVERLAY_US; }
-    if (!down && was_down && !held && now - pressed_at > 30000) {   /* 30 ms debounce */
+    if (down && !was_down) pressed_at = now;
+    if (!down && was_down && now - pressed_at > 30000) {   /* 30 ms debounce */
         bool m = !atomic_load(&muted); atomic_store(&muted, m); atomic_store(&settings_dirty, true);
         overlay_until = now + OVERLAY_US/2; overlay_rgb = m ? 0x100018 : 0x101010; beep = !m;
     }
@@ -89,20 +86,16 @@ static void tick(void *unused) {
     gpio_set_level(PIN_BUZZER, now < click_off);
 
     uint32_t rgb[LEDS] = {0};
-    if (now < battery_until) {
-        unsigned n = hl_battery_leds(scout_battery_valid(&scout_battery, now) ? scout_battery.millivolts : 0);
-        for (unsigned i = 0; i < n; i++) rgb[i] = n == 1 ? 0x180000 : 0x001800;
-    } else if (now < overlay_until) {
+    if (now < overlay_until) {
         unsigned n = overlay_rgb == 0x000018 ? 1 + (threshold - HL_THRESHOLD_MIN) * 3 / (HL_THRESHOLD_MAX - HL_THRESHOLD_MIN) : LEDS;
         for (unsigned i = 0; i < n; i++) rgb[i] = overlay_rgb;
     } else if (contrast >= threshold) {
         static const uint32_t ramp[LEDS] = {0x001800, 0x141400, 0x1c0800, 0x200000};   /* green -> red */
         for (unsigned i = 0, n = hl_bar(contrast, threshold); i < n; i++) rgb[i] = ramp[i];
     } else {
-        /* Alive: one short blink every 3 s, red on the last LED when the battery is low. */
+        /* Alive: one short blink every 3 s. */
         if (now - beat_at >= 3000000) beat_at = now;
-        bool low = scout_battery_valid(&scout_battery, now) && scout_battery.millivolts < HL_BATTERY_LOW_MV;
-        if (now - beat_at < 40000) rgb[low ? LEDS - 1 : 0] = low ? 0x180000 : atomic_load(&muted) ? 0x080010 : 0x000c00;
+        if (now - beat_at < 40000) rgb[0] = atomic_load(&muted) ? 0x080010 : 0x000c00;
     }
     show(rgb);
 }
@@ -148,7 +141,6 @@ static esp_err_t io_init(void) {
 void app_main(void) {
     scout_radio_init();   /* also initializes NVS */
     load_settings();
-    scout_battery_init();
     ESP_ERROR_CHECK(io_init());
     scout_sweep_t sweep;
     scout_scan_init(&sweep, 5362, 5945);
@@ -159,7 +151,6 @@ void app_main(void) {
             atomic_store(&swept_at, esp_timer_get_time());
         }
         const int64_t now = esp_timer_get_time();
-        scout_battery_poll(now);
         if (atomic_exchange(&settings_dirty, false)) changed_at = now;
         if (changed_at && now - changed_at > 2000000) { save_settings(); changed_at = 0; }   /* once the wheel stops */
         vTaskDelay(pdMS_TO_TICKS(2));

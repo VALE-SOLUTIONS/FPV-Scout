@@ -7,9 +7,6 @@
 #define HL_THRESHOLD_MAX 30
 #define HL_THRESHOLD_DEFAULT 10
 #define HL_BAR_DB 6              /* each further LED is 6 dB stronger */
-#define HL_BATTERY_EMPTY_MV 3300
-#define HL_BATTERY_FULL_MV 4150
-#define HL_BATTERY_LOW_MV 3450
 
 /* Mouse-wheel encoder (A, common, B). Valid Gray-code moves add +-1; one step is reported per two
  * moves, which is one detent on the usual half-cycle wheels. Bounce cancels itself. */
@@ -43,13 +40,6 @@ static inline unsigned hl_click_rate(unsigned contrast, unsigned threshold) {
     if (contrast < threshold) return 0;
     unsigned rate = 2 + (contrast - threshold) * 28 / 24;
     return rate > 30 ? 30 : rate;
-}
-
-/* Battery as 0..4 LEDs (linear between empty and full, at least one while above empty). */
-static inline unsigned hl_battery_leds(int millivolts) {
-    if (millivolts <= HL_BATTERY_EMPTY_MV) return 0;
-    if (millivolts >= HL_BATTERY_FULL_MV) return 4;
-    return 1 + (unsigned)(millivolts - HL_BATTERY_EMPTY_MV) * 3 / (HL_BATTERY_FULL_MV - HL_BATTERY_EMPTY_MV);
 }
 
 static inline unsigned hl_clamp_threshold(int threshold) {
