@@ -275,12 +275,25 @@ void scout_display_update(const scout_sweep_t *local,const scout_sweep_t *remote
     }
     status_live=live || scout_link.online;status_paused=scout_features.rid_active && scout_link.paired;
     scout_battery_poll(esp_timer_get_time());
+#if CONFIG_SCOUT_BOARD_AMOLED206
+    scout_voice_poll(esp_timer_get_time(),scout_battery.millivolts,
+        scout_battery_valid(&scout_battery,esp_timer_get_time()),scout_link.paired,
+        scout_link.online,scout.scan.mode==FPV_LOCK,scout.digital.shown.kind!=0,
+        scout.control.elrs_hops>=2 || scout.control.dji_matches>=2,scout_rid_recent(esp_timer_get_time())>0);
+#endif
     flush();
 }
 void scout_display_command(const char *line) {
     int x,y,ex,ey;unsigned page;char trailing;
+#if CONFIG_SCOUT_BOARD_AMOLED206
+    if(!strcmp(line,"UI VOICE 1")){scout_voice_enable(true);}
+    else if(!strcmp(line,"UI VOICE 0")){scout_voice_enable(false);}
+    else if(!strcmp(line,"UI VOICE TEST")){scout_voice_test();}
+    else if(!strcmp(line,"UI VOICE?")){printf("VOICE enabled=%u error=%d played=%u dropped=%u\n",scout_voice_enabled,scout_audio_error,scout_voice_played,scout_voice_dropped);}
+    else
+#endif
     if(sscanf(line,"UI TAP %d %d %c",&x,&y,&trailing)==2){injected=true;injected_x=x;injected_y=y;}
-    else if(sscanf(line,"UI PREVIEW %d %d %d %d %c",&x,&y,&ex,&ey,&trailing)==4 && x>=0 && x<240 && ex>=0 && ex<240 && y>=0 && y<280 && ey>=0 && ey<280) {
+    else if(sscanf(line,"UI PREVIEW %d %d %d %d %c",&x,&y,&ex,&ey,&trailing)==4 && x>=0 && x<PANEL_W && ex>=0 && ex<PANEL_W && y>=0 && y<PANEL_H && ey>=0 && ey<PANEL_H) {
         feedback_preview=(touch_event_t){.x=x,.y=y,.end_x=ex,.end_y=ey};feedback_preview_until=esp_timer_get_time()+2000000;
     }
     else if(sscanf(line,"UI SWIPE %d %d %d %d %c",&x,&y,&ex,&ey,&trailing)==4 && x>=0 && x<WIDTH && ex>=0 && ex<WIDTH && y>=0 && y<HEIGHT && ey>=0 && ey<HEIGHT) {
@@ -291,10 +304,16 @@ void scout_display_command(const char *line) {
         unsigned map[]={SCOUT_MENU,SCOUT_SPECTRUM,SCOUT_SPECTRUM,SCOUT_CONTROL,SCOUT_REMOTE_ID,SCOUT_SIGNAL_LOG,SCOUT_SETTINGS,SCOUT_SIGNAL_LOG,SCOUT_SETTINGS,SCOUT_SCAN_PAGE,SCOUT_SPECTRUM,SCOUT_BENCH,SCOUT_SIGNAL_CAL,SCOUT_SETTINGS};
         scout_open_page(map[page]);if(page==UI_LINK || page==UI_AUDIO)port_open_device(page);
     } else if(!strcmp(line,"UI REBOOT")){scout_log_store(&scout_log);esp_restart();}
-    else if(!strcmp(line,"UI BATTERY")){printf("BATTERY mv=%d error=%d valid=%u\n",scout_battery.millivolts,scout_battery.error,scout_battery_valid(&scout_battery,esp_timer_get_time()));}
+    else if(!strcmp(line,"UI BATTERY")){
+#if CONFIG_SCOUT_BOARD_AMOLED206
+        printf("BATTERY mv=%d error=%d valid=%u percent=%d\n",scout_battery.millivolts,scout_battery.error,scout_battery_valid(&scout_battery,esp_timer_get_time()),scout_battery.percent);
+#else
+        printf("BATTERY mv=%d error=%d valid=%u\n",scout_battery.millivolts,scout_battery.error,scout_battery_valid(&scout_battery,esp_timer_get_time()));
+#endif
+    }
     else if(!strcmp(line,"UI FRAME")) {
-        printf("SCOUT_FRAME 240 280\n");fflush(stdout);status_render();
-        uint16_t row[240];for(unsigned y=0;y<280;y++){for(unsigned x=0;x<240;x++)row[x]=physical_pixel(x,y);fwrite(row,2,240,stdout);}fflush(stdout);return;
+        printf("SCOUT_FRAME %d %d\n",PANEL_W,PANEL_H);fflush(stdout);status_render();
+        uint16_t row[PANEL_W];for(unsigned y=0;y<PANEL_H;y++){for(unsigned x=0;x<PANEL_W;x++)row[x]=physical_pixel(x,y);fwrite(row,2,PANEL_W,stdout);}fflush(stdout);return;
     } else if(sscanf(line,"UI SNAP %d %d %u %c",&x,&y,&page,&trailing)==3) {
         uint32_t elapsed=0;frequency_mhz=(unsigned)x;const char *error=fast_capture((unsigned)y,page,&elapsed);
         if(error)fputs(error,stdout);

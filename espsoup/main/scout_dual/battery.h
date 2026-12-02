@@ -2,7 +2,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
-typedef struct {int millivolts,error;int64_t sampled;} scout_battery_t;
+typedef struct {int millivolts,error;int64_t sampled;int percent;} scout_battery_t;
 extern scout_battery_t scout_battery;
 void scout_battery_init(void);
 void scout_battery_poll(int64_t now);
