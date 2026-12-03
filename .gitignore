@@ -42,6 +42,3 @@ offline-packages/
 /FPV-Scout-Offline-Flasher.html
 
 # Local neural speech generation runtime/cache/previews.
-/tools/natural_voice/node_modules/
-/tools/natural_voice/.cache/
-/tools/natural_voice/preview/

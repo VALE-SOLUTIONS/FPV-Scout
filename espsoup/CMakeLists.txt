@@ -7,7 +7,7 @@ if(IDF_TARGET STREQUAL "esp32s2")
 endif()
 
 option(ESP_SDR_STREAMING "Build the S31 Ethernet/high-speed USB receiver" OFF)
-option(SCOUT_DUAL "Build FPVScout S3-C5 simultaneous band scanner" OFF)
+option(SCOUT_DUAL "Build the headless C5 Mini scanner (with sdkconfig.defaults.scout-headless)" OFF)
 if(ESP_SDR_STREAMING)
     if(NOT IDF_TARGET STREQUAL "esp32s31")
         message(FATAL_ERROR "ESP_SDR_STREAMING requires ESP32-S31")

@@ -1,7 +1,5 @@
-# ESP32-C5 Mini / ESP32-C5HF4: 4 MB embedded flash, no PSRAM.
+# ESP32-C5 Mini / ESP32-C5HF4: 4 MB embedded flash, no PSRAM. Base for the headless C5 Mini (layer scout-headless on top).
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
-CONFIG_SCOUT_LINK_TX=11
-CONFIG_SCOUT_LINK_RX=12
 # CONFIG_ESPSOUP_CYD_UI is not set
 # CONFIG_SPIRAM is not set
 # CONFIG_ESP_SDR_UART_ENABLED is not set
@@ -9,7 +7,7 @@ CONFIG_ESPTOOLPY_MONITOR_BAUD=115200
 
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
 
-# Two app slots so the paired S3 can update this board (see docs/s3-c5.md).
+# Two app slots (partitions-scout-c5.csv).
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-scout-c5.csv"
 

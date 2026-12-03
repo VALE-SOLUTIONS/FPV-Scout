@@ -346,14 +346,12 @@ static uint8_t scout_full_view;
 static bool scout_full_landscape, scout_full_flipped;   /* the orientation to return to */
 static void scout_full_set(unsigned view) {
     if (view == scout_full_view) return;
-#ifndef SCOUT_S3_PORT
     if (scout_full_view == SCOUT_FULL_VIDEO) cyd_set_orientation_transient(scout_full_landscape, scout_full_flipped);
     if (view == SCOUT_FULL_VIDEO) {
         scout_full_landscape = cyd_landscape();
         scout_full_flipped = cyd_flipped();
         cyd_set_orientation_transient(true, scout_full_flipped);
     }
-#endif
     scout_full_view = (uint8_t)view;
     scout.video_full = view == SCOUT_FULL_VIDEO;
     scout.video_full_state = 0;
@@ -1019,11 +1017,9 @@ static void scout_input(void) {
         scout_tuner_input(x, y);
     } else if (down && !scout.touching && scout.page == SCOUT_ALERTS) {
         scout_alerts_input(x,y);
-#ifndef SCOUT_S3_PORT
     } else if (down && !scout.touching && (scout.page == SCOUT_SETTINGS || scout.page == SCOUT_DISPLAY ||
                                           scout.page == SCOUT_SIGNAL_SETTINGS)) {
         scout_settings_input(x,y);   /* scout_alerts.h: the Settings hub and its pages */
-#endif
     } else if (down && !scout.touching && scout.page == SCOUT_SIGNAL_LOG) {
         scout_log_input(x,y);
     } else if (down && !scout.touching && scout.page == SCOUT_SIGNAL_CAL) {
@@ -1036,7 +1032,6 @@ static void scout_input(void) {
         const int action = single && x >= 12 && x < cyd_width() - 12 &&
                            y >= SCOUT_BUTTON_Y && y < SCOUT_BUTTON_Y + SCOUT_BUTTON_H
             ? SCOUT_NAV_LEFT : scout_navigation(scout.page, x, y, cyd_landscape());
-#ifndef SCOUT_S3_PORT
         if (action == SCOUT_NAV_SCAN_DISPLAY && scout.page == SCOUT_SCAN_PAGE) {
             /* Sweep / waterfall strip: a double tap opens it full screen; a single tap (known once
              * no second one follows) switches sweep <-> waterfall, below. */
@@ -1057,7 +1052,6 @@ static void scout_input(void) {
                 scout.dirty = true;
             }
         } else
-#endif
         if (action == SCOUT_NAV_LED_TEST) {
             /* The former Test LED button is split: LED on/off left, Sound on/off right. */
             const int left = cyd_landscape() ? cyd_width() / 2 + 6 : 16;
@@ -1086,12 +1080,8 @@ static void scout_input(void) {
 #if CONFIG_CYD_C5_ENCODER
     scout_wheel_input(now);
 #endif
-#elif !defined(SCOUT_S3_PORT)
-    scout_alert_buttons(boot, esp_timer_get_time());   /* BOOT: dismiss / ignore / mute (scout_alerts.h) */
 #else
-    if (boot && !scout.boot_down && scout.page==SCOUT_SCAN_PAGE && !scout.video_full) {
-        if (scout.scan.mode == FPV_HIT || scout.scan.mode == FPV_LOCK) scout_start_auto(false);
-    }
+    scout_alert_buttons(boot, esp_timer_get_time());   /* BOOT: dismiss / ignore / mute (scout_alerts.h) */
 #endif
     scout.boot_down = boot;
 }
@@ -1260,7 +1250,7 @@ static void scout_draw_scan_plot(void) {
     else scout_spectrum_draw(SCOUT_SPEC_H, "Sweep");
     scout.scan_plot_dirty = false;
 }
-#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
+#if defined(SCOUT_RUST_CORE)
 static bool scout_cal_analog_sync(unsigned mhz) {
     const unsigned saved_freq = frequency_mhz, saved_mode = rx_channel_mode;
     const int saved_filter = rx_analog_filter;
@@ -1365,7 +1355,7 @@ static void scout_spectrum_step(int64_t now) {
         }
     } else if (!err) {
         scout_spectrum_add(scout.spectrum_work,centre,spec_bins);
-#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
+#if defined(SCOUT_RUST_CORE)
         scout_rf_probe(centre);
 #endif
     }
@@ -1769,7 +1759,6 @@ static void scout_draw_settings(void) {
         scout_round(16,SCOUT_CALIBRATE_Y,utility_w,SCOUT_SETTING_H,9,button);
         scout_center(16,SCOUT_CALIBRATE_Y+9,utility_w,"Calibrate touch",white,button);
     }
-#ifndef SCOUT_S3_PORT
     /* The former Test LED slot: Alerts (voice, clicks, flash, LED) and button Opacity side by side. */
     const int pair_w = (utility_w - 6) / 2;
     char opacity[16];
@@ -1780,18 +1769,6 @@ static void scout_draw_settings(void) {
     cyd_label(test_x+(pair_w-cyd_label_width("Alerts",pair_font))/2,test_y+9,"Alerts",white,button,pair_font);
     cyd_label(test_x+pair_w+6+(pair_w-cyd_label_width(opacity,pair_font))/2,test_y+9,opacity,white,button,pair_font);
     (void)muted;
-#else
-    /* The former Test LED button, split: LED on/off and Sound on/off (switching on tests it). */
-    const int toggle_w = (utility_w - 6) / 2;
-    scout_round(test_x,test_y,toggle_w,SCOUT_SETTING_H,9,button);
-    scout_round(test_x+toggle_w+6,test_y,toggle_w,SCOUT_SETTING_H,9,button);
-    scout_center(test_x,test_y+9,toggle_w,scout_led_on ? "LED On" : "LED Off",white,button);
-    scout_center(test_x+toggle_w+6,test_y+9,toggle_w,
-                 CONFIG_CYD_C5_BUZZER_GPIO < 0 ? "No sound" :
-                 toggle_w < 74 ? (scout_sound_on ? "Snd On" : "Snd Off") :   /* landscape half: 66 px */
-                 scout_sound_on ? "Sound On" : "Sound Off",
-                 CONFIG_CYD_C5_BUZZER_GPIO < 0 ? muted : white,button);
-#endif
     if (buffered) cyd_frame_end(0,0);
     scout.dirty=false;
 }
@@ -2083,13 +2060,8 @@ static void scout_draw_all(int64_t now) {
         cyd_fill(20, y + 7, 4, row_h - 14, detected ? lit[i] : dim[i]);
     }
     if (SCOUT_TOUCH) {   /* the tool buttons only answer to touch */
-#ifdef SCOUT_S3_PORT
-    const char *const tools[] = {"Spectrum", "Settings", "Signal Log", "Sound"};
-    static const uint8_t icons[] = {SCOUT_ICON_SPECTRUM, SCOUT_ICON_SETTINGS, SCOUT_ICON_LOG, SCOUT_ICON_ALERTS};
-#else
     const char *const tools[] = {"Spectrum", "Settings", "Signal Log", "Alerts"};   /* Alerts took Composite's slot */
     static const uint8_t icons[] = {SCOUT_ICON_SPECTRUM, SCOUT_ICON_SETTINGS, SCOUT_ICON_LOG, SCOUT_ICON_ALERTS};
-#endif
     const int w = width / 2 - 22, h = SCOUT_MENU_TOOL_H(landscape);
     for (unsigned i = 0; i < sizeof(tools)/sizeof(tools[0]); ++i) {
         const int x = i % 2 ? width / 2 + 6 : 16;
@@ -2851,7 +2823,7 @@ static void scout_spectrum_page_step(int64_t now) {
     if (scout.dirty || updated) scout_draw_spectrum_page(now);
 }
 
-#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
+#if defined(SCOUT_RUST_CORE)
 static void scout_control_measure(scout_control_reading_t *signal, scout_rf_quality_t quality) {
     const uint64_t full_scale = 2u * 512u * 512u;
     const uint32_t power = quality.power ? quality.power : 1;
@@ -2939,7 +2911,7 @@ static void scout_control_step(int64_t now) {
     if (scout.page == SCOUT_CONTROL && now - scout.spectrum_tick >= 150000) {
         updated = scout_update_spectrum(now);
     }
-#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
+#if defined(SCOUT_RUST_CORE)
     else scout_control_capture(now);
 #endif
     if (c->elrs_hops >= 2 && c->elrs_at == now) scout_log_record(SCOUT_LOG_ELRS, 0, c->elrs.dbfs, now);
@@ -3009,7 +2981,7 @@ static bool scout_cal_check_reference(int64_t now) {
         break;
     }
     case SCOUT_CAL_CONTROL: {
-#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
+#if defined(SCOUT_RUST_CORE)
         scout_control_capture(now);
 #endif
         const scout_control_t *c = &scout.control;
@@ -3095,7 +3067,7 @@ static void scout_all_step(int64_t now) {
         break;
     case SCOUT_ALL_CONTROL:
         scout_control_step(now);
-#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
+#if defined(SCOUT_RUST_CORE)
         if (scout.control.step) break;
 #endif
         scout_rid_start();

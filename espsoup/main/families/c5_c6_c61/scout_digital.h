@@ -26,7 +26,7 @@ typedef struct {
     uint8_t seen, family_checks, family, missed;
 } scout_rf_track_t;
 
-#if defined(SCOUT_RUST_CORE) || defined(SCOUT_S3_PORT)
+#if defined(SCOUT_RUST_CORE)
 extern void scout_rf_shape(const int16_t *, scout_rf_shape_t *);
 extern uint32_t scout_rf_timing(const uint32_t *, size_t, uint32_t, scout_rf_quality_t *);
 extern unsigned scout_elrs_chirps(const uint32_t *, size_t, const int16_t *, scout_rf_quality_t *);

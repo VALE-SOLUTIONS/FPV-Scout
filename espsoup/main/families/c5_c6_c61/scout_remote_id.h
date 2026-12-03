@@ -34,9 +34,7 @@ static unsigned scout_rid_recent(int64_t now) {
     return count;
 }
 
-#if defined(SCOUT_S3_PORT)
-#include "main_rid.h"
-#elif defined(SCOUT_RUST_CORE)
+#if defined(SCOUT_RUST_CORE)
 #include "freertos/queue.h"
 #include <stdatomic.h>
 #if CONFIG_BT_NIMBLE_ENABLED

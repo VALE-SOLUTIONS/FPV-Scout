@@ -44,5 +44,5 @@ int main(void) {
         assert(parser.used<SCOUT_WIRE_BYTES);
         if(i%997==0) assert(feed(&parser,packet,sizeof(packet),&out)==1);
     }
-    puts("FPVScout S3-C5 protocol, resync, ranges, missing data and timeout checks passed");
+    puts("Scout wire protocol, resync, ranges, missing data and timeout checks passed");
 }

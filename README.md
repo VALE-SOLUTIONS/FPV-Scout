@@ -1,25 +1,8 @@
 # FPV Scout - RockBase NM-CYD-C5
 
-The local `amoled206-voice` target adds the [Waveshare 2.06-inch AMOLED port](docs/amoled206.md),
-including native-panel touch mapping, PMU battery voltage and optional offline
-female neural warning callouts and margins for the rounded display edges.
-Voice alerts default to Off. [Board firmware](firmware/amoled206) includes the
-centered battery voltage and graphical PMU charge-percentage bar.
-
-The `FPVScout-S3-C5` branch includes a [dual-board port](docs/s3-c5.md): a
-Waveshare 1.69-inch S3 touch display scans 2.4 GHz while a C5 Mini scans 5.8 GHz.
-Encrypted ESP-NOW carries reports and remote IQ; UART is an optional sweep link.
-The S3 uses the main UI/core with responsive touch, swipes, translucent feedback,
-persistent battery/link status, Control Links, Remote ID, Signal Log and sound.
-See the guide for radio sharing and hardware limits.
-
 The [headless C5 Mini](docs/headless-c5mini.md) needs no screen: a NiceMCU ESP32-C5 Mini
 scans 5.8 GHz and shows hits on its LED (or four WS2812s) and a buzzer, with a mouse-wheel encoder and a click
 switch for control, running from a single Li-ion cell.
-
-![Actual S3 Settings framebuffer](docs/img/scout-s3-ui.png)
-
-<sub>Read from the running S3 framebuffer; battery voltage and C5 status are live device readouts.</sub>
 
 Standalone receive-only **FPV link scanning** on the RockBase NM-CYD-C5, with selectable portrait and landscape layouts, full-width analog video and a spectrum display.
 

@@ -1,10 +1,5 @@
-config SCOUT_BOARD_AMOLED206
-    bool "Waveshare ESP32-S3-Touch-AMOLED-2.06"
-    depends on IDF_TARGET_ESP32S3
-    default n
-
 config SCOUT_HEADLESS
-    bool "Headless C5 Mini: encoder, click, 4 WS2812 LEDs and buzzer, no S3"
+    bool "Headless C5 Mini: encoder, click, 4 WS2812 LEDs and buzzer"
     depends on IDF_TARGET_ESP32C5
     default n
 
@@ -12,19 +7,6 @@ config SCOUT_HEADLESS_WS2812
     bool "Headless: four external WS2812 LEDs on IO0 instead of the onboard LED (IO23)"
     depends on SCOUT_HEADLESS
     default n
-
-menu "FPVScout S3-C5 UART link"
-    config SCOUT_LINK_TX
-        int "UART1 TX GPIO"
-        range 0 48
-        default 43 if IDF_TARGET_ESP32S3
-        default 11
-    config SCOUT_LINK_RX
-        int "UART1 RX GPIO"
-        range 0 48
-        default 44 if IDF_TARGET_ESP32S3
-        default 12
-endmenu
 
 menu "ESP-SDR transport"
 

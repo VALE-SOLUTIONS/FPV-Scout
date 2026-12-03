@@ -5,7 +5,6 @@
  * Included by cyd_ui.h after the drawing helpers.
  */
 #pragma once
-#ifndef SCOUT_S3_PORT
 #include "cyd_voice.h"
 
 /* Without PSRAM, static data must end below the RF dump bank (sram_guard.ld): the alert tables
@@ -729,16 +728,3 @@ static void scout_settings_input(int x, int y) {
     else scout_open_page(SCOUT_SIGNAL_CAL);
     scout.dirty = true;
 }
-#else
-static void scout_draw_settings_page(void) { scout_draw_settings(); }
-static void scout_settings_input(int x, int y) { (void)x; (void)y; }
-static void scout_load_alerts(void) {}
-static void scout_cycle_opacity(void) {}
-static void scout_alerts_step(int64_t now) { (void)now; }
-static bool scout_power_step(int64_t now) { (void)now; return false; }
-static void scout_alert_filter(unsigned *hz, int64_t now) { (void)hz; (void)now; }
-static bool scout_touch_gate(bool down, int *x, int *y) { (void)x; (void)y; return down; }
-static void scout_alert_buttons(bool boot, int64_t now) { (void)boot; (void)now; }
-static void scout_draw_alerts(void) {}
-static void scout_alerts_input(int x, int y) { (void)x; (void)y; }
-#endif
