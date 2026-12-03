@@ -192,6 +192,11 @@ void cyd_set_orientation(bool landscape, bool flipped) {
     if (err != ESP_OK) printf("SCOUT display preference save failed: %d\n", (int)err);
 }
 void cyd_set_landscape(bool landscape) { cyd_set_orientation(landscape, display_flipped); }
+void cyd_set_orientation_transient(bool landscape, bool flipped) {
+    display_landscape = landscape;
+    display_flipped = flipped;
+    lcd_orientation();
+}
 
 static void lcd_window(int x, int y, int w, int h) {
     /* A narrower panel sits CYD_LCD_X_GAP columns into the controller's RAM;
@@ -319,8 +324,27 @@ static bool clip(int *x, int *y, int *w, int *h) {
     return *w > 0 && *h > 0;
 }
 
-void cyd_blit(int x, int y, int w, int h, const uint16_t *px) {
-    if (w <= 0 || h <= 0) return;
+/* ------------------------------------------------- translucent colours */
+/* Pixels drawn in a registered colour are blended with what is already under them (the frame buffer
+ * shadows the screen), so buttons let the wallpaper show through. Only with a PSRAM frame buffer. */
+static uint16_t tl_colour[2];
+static unsigned tl_alpha = 255;
+static uint16_t *tl_buf;   /* one DMA-capable row: the pixels to send may be the band buffer itself */
+
+void cyd_translucent(uint16_t colour_a, uint16_t colour_b, unsigned alpha) {
+    tl_colour[0] = colour_a;
+    tl_colour[1] = colour_b;
+    tl_alpha = alpha > 255 ? 255 : alpha;
+}
+static inline bool tl_match(uint16_t c) { return c == tl_colour[0] || c == tl_colour[1]; }
+static bool tl_active(void) { return tl_alpha < 255 && frame_buf && tl_buf; }
+static void tl_row(uint16_t *row, int x, int y, int w) {
+    const uint16_t *under = frame_buf + y * cyd_width() + x;
+    for (int i = 0; i < w; i++)
+        if (tl_match(row[i])) row[i] = blend(under[i], row[i], tl_alpha);
+}
+
+static void blit_plain(int x, int y, int w, int h, const uint16_t *px) {
     if (frame_open) {
         int width = cyd_width();
         if (x < 0 || y < 0 || w > width - x || h > cyd_height() - y) return;
@@ -337,8 +361,33 @@ void cyd_blit(int x, int y, int w, int h, const uint16_t *px) {
     lcd_data(px, (size_t)w * h * 2);
 }
 
+void cyd_blit(int x, int y, int w, int h, const uint16_t *px) {
+    if (w <= 0 || h <= 0) return;
+    if (tl_active() && x >= 0 && y >= 0 && w <= cyd_width() - x && h <= cyd_height() - y && w <= CYD_MAX_W) {
+        bool any = false;
+        for (size_t i = 0; i < (size_t)w * h && !any; i++) any = tl_match(px[i]);
+        if (any) {
+            for (int r = 0; r < h; r++) {
+                memcpy(tl_buf, px + r * w, (size_t)w * sizeof(*px));
+                tl_row(tl_buf, x, y + r, w);
+                blit_plain(x, y + r, w, 1, tl_buf);
+            }
+            return;
+        }
+    }
+    blit_plain(x, y, w, h, px);
+}
+
 void cyd_fill(int x, int y, int w, int h, uint16_t colour) {
     if (!clip(&x, &y, &w, &h)) return;
+    if (tl_active() && tl_match(colour)) {
+        for (int r = 0; r < h; r++) {
+            for (int i = 0; i < w; i++) tl_buf[i] = colour;
+            tl_row(tl_buf, x, y + r, w);
+            blit_plain(x, y + r, w, 1, tl_buf);
+        }
+        return;
+    }
     if (frame_open) {
         int width = cyd_width();
         for (int row = 0; row < h; row++) {
@@ -554,6 +603,7 @@ esp_err_t cyd_init_with_bus_hook(void (*setup)(void)) {
     if (!band_buf) band_buf = heap_caps_malloc(CYD_MAX_XFER, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if (!band_buf) return ESP_ERR_NO_MEM;
     cyd_frame_ready();   /* from the first draw on, the PSRAM frame buffer shadows the screen */
+    if (!tl_buf) tl_buf = heap_caps_malloc(CYD_MAX_W * sizeof(*tl_buf), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     gpio_reset_pin(CYD_PIN_BL);
     ctl_pins();
     gpio_set_level(CYD_PIN_BL, 0);

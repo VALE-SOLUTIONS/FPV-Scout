@@ -36,6 +36,8 @@ void cyd_set_landscape(bool landscape);
 /* Rotated 180 degrees (board mounted the other way up); touch follows. Saved with the orientation. */
 bool cyd_flipped(void);
 void cyd_set_orientation(bool landscape, bool flipped);
+/* The same without saving it: a view that forces an orientation for a while. */
+void cyd_set_orientation_transient(bool landscape, bool flipped);
 static inline int cyd_width(void) { return cyd_landscape() ? CYD_H : CYD_W; }
 static inline int cyd_height(void) { return cyd_landscape() ? CYD_W : CYD_H; }
 
@@ -116,6 +118,10 @@ void cyd_audio_stop(void);               /* drop every queued phrase (the clip p
 bool cyd_power_key(void);
 /* Panel sleep with the backlight off (SLPIN), or awake again (SLPOUT, backlight on). */
 void cyd_display_sleep(bool sleep);
+
+/* Two colours drawn translucent at alpha 0..255 (255 = opaque, the default): their pixels blend with
+ * what is already on screen. Needs the PSRAM frame buffer; without one they stay opaque. */
+void cyd_translucent(uint16_t colour_a, uint16_t colour_b, unsigned alpha);
 
 /* Screen-edge flash: a gradient from each edge inward, blended over what is on screen.
  * strength 0..255 (0 restores the edges). Needs the PSRAM frame buffer: false without one. */

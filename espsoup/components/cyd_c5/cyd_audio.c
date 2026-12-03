@@ -136,7 +136,13 @@ static void play_sweep(unsigned start_hz, unsigned end_hz, unsigned ms) {
 static void play_tone(unsigned kind) {
     switch (kind) {
     case 1: play_sweep(988, 988, 120); play_sweep(740, 740, 170); break;                    /* analog: ding-dong */
-    case 2: for (int k = 0; k < 3; k++) { play_sweep(1320, 1320, 70); silence(RATE / 20); } break;   /* digital: triple beep */
+    case 2:   /* digital: a rising power-up chime (C E G C), three times over */
+        for (int k = 0; k < 3; k++) {
+            static const uint16_t notes[] = {1047, 1319, 1568, 2093};
+            for (int n = 0; n < 4; n++) play_sweep(notes[n], notes[n], n == 3 ? 140 : 70);
+            silence(RATE * 90 / 1000);
+        }
+        break;
     case 3: play_sweep(660, 660, 110); silence(RATE * 60 / 1000); play_sweep(660, 660, 110); break; /* control: low double */
     case 4: play_sweep(700, 1400, 260); break;                                               /* Remote ID: rising */
     }

@@ -1,6 +1,6 @@
 # Voice alert clips: NAME|spoken text. The order is the clip id (cyd_voice.h is generated from it).
 # A callout is a type clip then a confidence clip: "Analog video. Contact imminent."
-ANALOG|Analog video.
+ANALOG|Analog F P V.
 DIGITAL|Digital video.
 DJI_O4|D J I video.
 AVATAR|Walksnail video.

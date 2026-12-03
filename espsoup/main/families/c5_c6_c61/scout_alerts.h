@@ -8,8 +8,23 @@
 #ifndef SCOUT_S3_PORT
 #include "cyd_voice.h"
 
+/* Without PSRAM, static data must end below the RF dump bank (sram_guard.ld): the alert tables
+ * live in LP SRAM there. RTC_DATA is reloaded on every boot but a deep-sleep wake (never used). */
+#if CONFIG_SPIRAM
+#define SCOUT_ALERT_RAM
+#else
+#include "esp_attr.h"
+#define SCOUT_ALERT_RAM RTC_DATA_ATTR
+#endif
 static bool scout_voice_on, scout_flash_on = true, scout_audio_ok, scout_muted;
 static uint8_t scout_volume = 1, scout_sensitivity = 1;
+/* Voice repeat: Single = once per signal (and again when it comes closer); Continuous = again every
+ * 10 s while it stays; Limited = again every scout_repeat_minutes[scout_repeat_min]. */
+enum { SCOUT_REPEAT_SINGLE, SCOUT_REPEAT_CONTINUOUS, SCOUT_REPEAT_LIMITED };
+static uint8_t scout_repeat, scout_repeat_min = 1;
+static const uint8_t scout_repeat_minutes[] = {1, 2, 5, 10, 15};
+#define SCOUT_REPEAT_MINUTES_COUNT (sizeof(scout_repeat_minutes) / sizeof(scout_repeat_minutes[0]))
+#define SCOUT_CONTINUOUS_US 10000000LL
 #define SCOUT_HAS_CLICK (CONFIG_CYD_C5_BUZZER_GPIO >= 0 || CYD_HAS_CODEC)
 #define SCOUT_ALERT_FORGET_US 10000000LL   /* gone this long: the next detection is announced again */
 #define SCOUT_SNOOZE_US (5 * 60 * 1000000LL)
@@ -32,11 +47,26 @@ static void scout_alert_save(const char *key, uint8_t value) {
     if (err != ESP_OK) printf("SCOUT %s save failed: %d\n", key, (int)err);
 }
 
+/* Buttons (27,38,54) and cards / panels (17,24,35) are the translucent colours. */
+static void scout_apply_opacity(void) {
+    cyd_translucent(CYD_RGB(27,38,54), CYD_RGB(17,24,35), scout_opacity_percent[scout_opacity] * 255u / 100u);
+}
+static void scout_cycle_opacity(void) {
+    scout_opacity = (uint8_t)((scout_opacity + 1) % SCOUT_OPACITY_COUNT);
+    scout_alert_save("opacity", scout_opacity);
+    scout_apply_opacity();
+    scout_menu_stale = true;
+    scout.dirty = true;
+}
+
 static void scout_load_alerts(void) {
     scout_audio_ok = cyd_audio_init();
-    uint8_t voice = 1, flash = 1, volume = 1, sensitivity = 1, muted = 0;
+    uint8_t voice = 1, flash = 1, volume = 1, sensitivity = 1, muted = 0, repeat = 0, repeat_min = 1, opacity = 0;
     nvs_handle_t nvs;
     if (nvs_open("cyd", NVS_READONLY, &nvs) == ESP_OK) {
+        nvs_get_u8(nvs, "opacity", &opacity);
+        nvs_get_u8(nvs, "repeat", &repeat);
+        nvs_get_u8(nvs, "repeat_min", &repeat_min);
         nvs_get_u8(nvs, "voice", &voice);
         nvs_get_u8(nvs, "flash", &flash);
         nvs_get_u8(nvs, "volume", &volume);
@@ -49,6 +79,10 @@ static void scout_load_alerts(void) {
     scout_volume = volume < 3 ? volume : 1;
     scout_sensitivity = sensitivity < 3 ? sensitivity : 1;
     scout_muted = muted != 0;
+    scout_opacity = opacity < SCOUT_OPACITY_COUNT ? opacity : 0;
+    scout_apply_opacity();
+    scout_repeat = repeat <= SCOUT_REPEAT_LIMITED ? repeat : SCOUT_REPEAT_SINGLE;
+    scout_repeat_min = repeat_min < SCOUT_REPEAT_MINUTES_COUNT ? repeat_min : 1;
     cyd_audio_volume(scout_volume);
     cyd_indicator_enable(scout_led_on, scout_sound_on && !scout_muted);
 }
@@ -120,13 +154,13 @@ static bool scout_alert_same(unsigned kind, unsigned key, unsigned other) {
 
 /* ------------------------------------------------- snooze / ignore / mute */
 static int64_t scout_snooze_until;
-static unsigned scout_snooze_key[SCOUT_KINDS], scout_snooze_level[SCOUT_KINDS];
+static SCOUT_ALERT_RAM unsigned scout_snooze_key[SCOUT_KINDS], scout_snooze_level[SCOUT_KINDS];
 #define SCOUT_IGNORES 8
-static struct { uint8_t kind; unsigned key; } scout_ignored[SCOUT_IGNORES];
+static SCOUT_ALERT_RAM struct { uint8_t kind; unsigned key; } scout_ignored[SCOUT_IGNORES];
 static unsigned scout_ignore_next;
 static unsigned scout_last_kind, scout_last_key;   /* the latest callout: what BOOT hold ignores */
-static struct { unsigned key, level; int64_t seen; } scout_said[SCOUT_KINDS];   /* what each kind last called out */
-static struct { unsigned key, level; int64_t at; } scout_settle[SCOUT_KINDS];   /* a callout waiting to firm up */
+static SCOUT_ALERT_RAM struct { unsigned key, level; int64_t seen, spoken; } scout_said[SCOUT_KINDS];   /* what each kind last called out */
+static SCOUT_ALERT_RAM struct { unsigned key, level; int64_t at; } scout_settle[SCOUT_KINDS];   /* a callout waiting to firm up */
 #define SCOUT_SETTLE_US 1500000LL
 
 static bool scout_alert_allowed(unsigned kind, unsigned level, unsigned key, int64_t now) {
@@ -241,13 +275,15 @@ static int64_t scout_alert_live_at;   /* the latest moment an alert was allowed 
 static void scout_dismiss(int64_t now);
 
 /* Every touch passes through here. A tap reaches the page on release, at the spot it landed, so a
- * slap (palm or finger held 1.5 s anywhere) can dismiss the alert without pressing what is under it.
+ * slap (palm or finger held 1.5 s anywhere) can mute / unmute without pressing what is under it.
  * Screen off: touches are ignored (pocket), except that while an alert is live (or for 30 s after)
  * a touch wakes the screen. A waking or slapping touch is swallowed until released. */
+#define SCOUT_SWIPE_PX 50   /* a touch that moved this far is a swipe, not a tap */
+#define SCOUT_SLAP_STILL_PX 30   /* a slap is a hold that stays put */
 static bool scout_touch_gate(bool down, int *x, int *y) {
     static bool pressed, swallow, tap;
     static int64_t down_at;
-    static int tap_x, tap_y;
+    static int tap_x, tap_y, last_x, last_y, moved;
     const int64_t now = esp_timer_get_time();
     if (tap) { tap = false; return false; }   /* the tap's one-step press ends: the page sees a release */
     if (scout_dark) {
@@ -260,12 +296,25 @@ static bool scout_touch_gate(bool down, int *x, int *y) {
         pressed = down;
         return false;
     }
-    if (down && !pressed) { down_at = now; tap_x = *x; tap_y = *y; }
+    if (down && !pressed) { down_at = now; tap_x = last_x = *x; tap_y = last_y = *y; moved = 0; }
+    if (down) {
+        last_x = *x;
+        last_y = *y;
+        const int far = abs(last_x - tap_x) > abs(last_y - tap_y) ? abs(last_x - tap_x) : abs(last_y - tap_y);
+        if (far > moved) moved = far;
+    }
     const bool released = !down && pressed;
     pressed = down;
     if (swallow) { swallow = down; return false; }
-    if (down && now - down_at >= SCOUT_SLAP_US) { swallow = true; scout_dismiss(now); return false; }
+    if (down && moved < SCOUT_SLAP_STILL_PX && now - down_at >= SCOUT_SLAP_US) {
+        swallow = true;
+        scout_toggle_mute(now);   /* slap: mute / unmute, on every page */
+        return false;
+    }
     if (!released) return false;
+    const int dx = last_x - tap_x, dy = last_y - tap_y;
+    if (abs(dx) >= SCOUT_SWIPE_PX && abs(dx) > abs(dy)) { scout_swipe = dx < 0 ? SCOUT_SWIPE_LEFT : SCOUT_SWIPE_RIGHT; return false; }
+    if (abs(dy) >= SCOUT_SWIPE_PX) { scout_swipe = dy < 0 ? SCOUT_SWIPE_UP : SCOUT_SWIPE_DOWN; scout_swipe_dy = dy; return false; }
     *x = tap_x;
     *y = tap_y;
     tap = true;
@@ -339,21 +388,27 @@ static void scout_alert_voice(int64_t now) {
         scout_said[k].seen = now;
         scout_alert_live_at = now;
         if (same && key < scout_said[k].key) scout_said[k].key = key;   /* so the count climbing back is */
+        /* Repeat setting: the same signal is called out again, at its current confidence, once the
+         * interval since its last callout has passed. */
+        const int64_t repeat_us = scout_repeat == SCOUT_REPEAT_CONTINUOUS ? SCOUT_CONTINUOUS_US :
+                                  scout_repeat == SCOUT_REPEAT_LIMITED ? scout_repeat_minutes[scout_repeat_min] * 60000000LL : 0;
+        const bool repeat = same && repeat_us && now - scout_said[k].spoken >= repeat_us;
         /* Announce a new signal, or the same one coming closer; never a fade (no chatter). */
-        if (same && level <= scout_said[k].level) { scout_settle[k].at = 0; continue; }
+        if (same && level <= scout_said[k].level && !repeat) { scout_settle[k].at = 0; continue; }
         /* Settle first: a signal usually firms up within a second (hit, then lock), so wait and call
-         * it out once at the highest confidence reached; "contact imminent" goes out at once. */
+         * it out once at the highest confidence reached; "contact imminent" and repeats go out at once. */
         if (!scout_settle[k].at || !scout_alert_same(k, key, scout_settle[k].key)) {
             scout_settle[k].at = now;
             scout_settle[k].key = key;
             scout_settle[k].level = level;
         }
         if (level > scout_settle[k].level) scout_settle[k].level = level;
-        if (scout_settle[k].level < SCOUT_LEVEL_IMMINENT && now - scout_settle[k].at < SCOUT_SETTLE_US) continue;
-        const unsigned said_level = scout_settle[k].level;
+        if (!repeat && scout_settle[k].level < SCOUT_LEVEL_IMMINENT && now - scout_settle[k].at < SCOUT_SETTLE_US) continue;
+        const unsigned said_level = repeat && level < scout_settle[k].level ? level : scout_settle[k].level;
         scout_settle[k].at = 0;
         scout_said[k].key = key;
         scout_said[k].level = said_level;
+        scout_said[k].spoken = now;
         scout_last_kind = k;
         scout_last_key = key;
         if (!scout_voice_on || scout_muted) continue;
@@ -379,7 +434,11 @@ static void scout_alert_voice(int64_t now) {
 static void scout_alert_flash(int64_t now) {
     unsigned strength = 0;
     cyd_signal_t kind = CYD_SIGNAL_NONE;
-    if (scout_flash_on && !scout_dark) {
+    /* Not over video that reaches the screen edges (full screen, landscape preview): every video row
+     * would cover the flash and send it again, which flickers. */
+    const bool edge_video = scout.page == SCOUT_SCAN_PAGE &&
+                            (scout_full_view || (scout.video_live && SCOUT_VIDEO_X < 18));
+    if (scout_flash_on && !scout_dark && !edge_video) {
         int64_t at;
         kind = cyd_indicator_last_flash(&at);
         const int64_t age = now - at;
@@ -389,42 +448,29 @@ static void scout_alert_flash(int64_t now) {
     cyd_border(colours[kind <= CYD_SIGNAL_REMOTE_ID ? kind : 0], strength);
 }
 
-/* Analog video found by the menu sweep opens the Video page on that channel by itself (as tapping
- * the card does), unless the signal is filtered out. The same channel is not reopened for 2 minutes
- * after the user went back to the menu. */
-static void scout_alert_auto_video(int64_t now) {
-    static unsigned opened_mhz;
-    static int64_t opened_at;
-    if (scout.page != SCOUT_MENU) { if (opened_mhz) opened_at = now; return; }   /* the 2 minutes start on return */
-    if (scout.tuner_open) return;
-    unsigned key;
-    const unsigned level = scout_alert_level(CYD_SIGNAL_ANALOG, now, &key);
-    if (!scout_alert_allowed(CYD_SIGNAL_ANALOG, level, key, now)) return;
-    if (key == opened_mhz && now - opened_at < 120000000LL) return;
-    opened_mhz = key;
-    opened_at = now;
-    scout_open_video_result(false);
-    scout.dirty = true;
-}
-
 static void scout_alerts_step(int64_t now) {
     if (scout_toast_until && now >= scout_toast_until) { scout_toast_until = 0; scout_redraw_page(); }
-    scout_alert_auto_video(now);
     if (scout.page != SCOUT_BENCH) scout_alert_voice(now);
     scout_alert_flash(now);
 }
 
 /* ------------------------------------------------------ settings page */
 /* Rows a board cannot use are left out. Switching a setting never plays it: Test alerts does. */
-enum { SCOUT_ALERT_VOICE, SCOUT_ALERT_CLICKS, SCOUT_ALERT_FLASH, SCOUT_ALERT_LED, SCOUT_ALERT_VOLUME,
-       SCOUT_ALERT_SENSITIVITY, SCOUT_ALERT_TEST };
+enum { SCOUT_ALERT_VOICE, SCOUT_ALERT_REPEAT, SCOUT_ALERT_REPEAT_MIN, SCOUT_ALERT_CLICKS, SCOUT_ALERT_FLASH,
+       SCOUT_ALERT_LED, SCOUT_ALERT_VOLUME, SCOUT_ALERT_SENSITIVITY, SCOUT_ALERT_TEST, SCOUT_ALERT_MAX_ROWS };
 #define SCOUT_ALERT_Y 42
-#define SCOUT_ALERT_PITCH (cyd_landscape() ? 32 : 36)
-#define SCOUT_ALERT_H (cyd_landscape() ? 28 : 31)
+/* Rows share the height under the title: up to 36 px apart, closer when a board shows many. */
+static int scout_alert_pitch(unsigned count) {
+    const int fit = (cyd_height() - SCOUT_ALERT_Y - 2) / (int)count;
+    return fit < 36 ? fit : 36;
+}
+#define SCOUT_ALERT_H(pitch) ((pitch) - 4)
 
-static unsigned scout_alert_rows(uint8_t rows[7]) {
+static unsigned scout_alert_rows(uint8_t rows[SCOUT_ALERT_MAX_ROWS]) {
     unsigned n = 0;
     if (scout_audio_ok) rows[n++] = SCOUT_ALERT_VOICE;
+    if (scout_audio_ok) rows[n++] = SCOUT_ALERT_REPEAT;
+    if (scout_audio_ok && scout_repeat == SCOUT_REPEAT_LIMITED) rows[n++] = SCOUT_ALERT_REPEAT_MIN;
     if (SCOUT_HAS_CLICK) rows[n++] = SCOUT_ALERT_CLICKS;
     if (cyd_frame_ready()) rows[n++] = SCOUT_ALERT_FLASH;
     if (CYD_PIN_LED >= 0) rows[n++] = SCOUT_ALERT_LED;
@@ -448,15 +494,23 @@ static void scout_draw_alerts(void) {
     };
     scout_background(0,cyd_height(),bg,title,2);
     scout_back_button(button,white);
-    uint8_t rows[7];
+    static const char *const repeats[] = {"Single", "Continuous", "Limited"};
+    uint8_t rows[SCOUT_ALERT_MAX_ROWS];
     const unsigned count = scout_alert_rows(rows);
+    const int pitch = scout_alert_pitch(count), row_h = SCOUT_ALERT_H(pitch);
     for (unsigned i = 0; i < count; i++) {
-        const int y = SCOUT_ALERT_Y + (int)i * SCOUT_ALERT_PITCH, text_y = y + (SCOUT_ALERT_H - 16) / 2;
-        scout_round(16,y,card_w,SCOUT_ALERT_H,9,button);
+        const int y = SCOUT_ALERT_Y + (int)i * pitch, text_y = y + (row_h - 16) / 2;
+        scout_round(16,y,card_w,row_h,row_h < 26 ? 7 : 9,button);
         const char *name = "", *value = "";
+        char minutes[12];
         bool on = false;
         switch (rows[i]) {
         case SCOUT_ALERT_VOICE: name = "Voice"; on = scout_voice_on; value = on ? "On" : "Off"; break;
+        case SCOUT_ALERT_REPEAT: name = "Voice repeat"; on = true; value = repeats[scout_repeat]; break;
+        case SCOUT_ALERT_REPEAT_MIN:
+            snprintf(minutes, sizeof(minutes), "%u min", scout_repeat_minutes[scout_repeat_min]);
+            name = "Repeat every"; on = true; value = minutes;
+            break;
         case SCOUT_ALERT_CLICKS: name = "Geiger clicks"; on = scout_sound_on; value = on ? "On" : "Off"; break;
         case SCOUT_ALERT_FLASH: name = "Screen flash"; on = scout_flash_on; value = on ? "On" : "Off"; break;
         case SCOUT_ALERT_LED: name = "LED"; on = scout_led_on; value = on ? "On" : "Off"; break;
@@ -480,14 +534,24 @@ static void scout_set_indicator(bool sound, bool value) {
 static void scout_alerts_input(int x, int y) {
     if (x >= 8 && x < 66 && y >= 6 && y < 34) { scout_open_page(SCOUT_SETTINGS); scout.dirty = true; return; }
     if (x < 16 || x >= cyd_width() - 16 || y < SCOUT_ALERT_Y) return;
-    uint8_t rows[7];
-    const unsigned count = scout_alert_rows(rows), row = (unsigned)((y - SCOUT_ALERT_Y) / SCOUT_ALERT_PITCH);
-    if (row >= count || (y - SCOUT_ALERT_Y) % SCOUT_ALERT_PITCH >= SCOUT_ALERT_H) return;
+    uint8_t rows[SCOUT_ALERT_MAX_ROWS];
+    const unsigned count = scout_alert_rows(rows);
+    const int pitch = scout_alert_pitch(count);
+    const unsigned row = (unsigned)((y - SCOUT_ALERT_Y) / pitch);
+    if (row >= count || (y - SCOUT_ALERT_Y) % pitch >= SCOUT_ALERT_H(pitch)) return;
     switch (rows[row]) {
     case SCOUT_ALERT_VOICE:
         scout_voice_on = !scout_voice_on;
         scout_alert_save("voice", scout_voice_on);
         if (!scout_voice_on) cyd_audio_stop();
+        break;
+    case SCOUT_ALERT_REPEAT:
+        scout_repeat = (uint8_t)((scout_repeat + 1) % 3);
+        scout_alert_save("repeat", scout_repeat);
+        break;
+    case SCOUT_ALERT_REPEAT_MIN:
+        scout_repeat_min = (uint8_t)((scout_repeat_min + 1) % SCOUT_REPEAT_MINUTES_COUNT);
+        scout_alert_save("repeat_min", scout_repeat_min);
         break;
     case SCOUT_ALERT_CLICKS: scout_set_indicator(true, !scout_sound_on); break;
     case SCOUT_ALERT_FLASH: scout_flash_on = !scout_flash_on; scout_alert_save("flash", scout_flash_on); break;
@@ -511,8 +575,165 @@ static void scout_alerts_input(int x, int y) {
     }
     scout.dirty = true;
 }
+
+/* -------------------------------------------------------- settings hub */
+#ifndef CONFIG_CYD_C5_TOUCH
+#define CONFIG_CYD_C5_TOUCH 0   /* Kconfig leaves a disabled bool undefined */
+#endif
+/* Settings: six tiles - the four signal types (their own settings and calibration), Display, and
+ * the Signal Calibration page. Alerts live on the menu. */
+static uint8_t scout_settings_kind = CYD_SIGNAL_ANALOG;   /* the signal type SCOUT_SIGNAL_SETTINGS shows */
+static const char *const scout_kind_names[] = {"", "Analog", "Digital", "Control links", "Remote ID"};
+static const uint16_t scout_kind_colours[] = {0, CYD_RGB(255,210,0), CYD_RGB(255,120,0), CYD_RGB(0,230,90), CYD_RGB(40,110,255)};
+
+/* A list page: title, Back, and full-width rows (name left, value right; a NULL value = a button). */
+typedef struct { const char *name, *value; bool on; } scout_row_t;
+static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned count) {
+    const int width = cyd_width(), card_w = width - 32;
+    const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54);
+    const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182), teal = CYD_RGB(64,218,190);
+    const bool buffered = scout_wallpaper_visible() && cyd_frame_begin();
+    const scout_bg_label_t heading[] = {{SCOUT_TITLE_X,8,title,white,CYD_FONT_TITLE}};
+    scout_background(0,cyd_height(),bg,heading,1);
+    scout_back_button(button,white);
+    const int pitch = scout_alert_pitch(count), row_h = SCOUT_ALERT_H(pitch);
+    for (unsigned i = 0; i < count; i++) {
+        const int y = SCOUT_ALERT_Y + (int)i * pitch, text_y = y + (row_h - 16) / 2;
+        scout_round(16,y,card_w,row_h,row_h < 26 ? 7 : 9,button);
+        if (!rows[i].value) { scout_center(16,text_y,card_w,rows[i].name,white,button); continue; }
+        cyd_label(28,text_y,rows[i].name,muted,button,CYD_FONT_UI);
+        cyd_label(16+card_w-12-cyd_label_width(rows[i].value,CYD_FONT_UI),text_y,rows[i].value,
+                  rows[i].on ? teal : muted,button,CYD_FONT_UI);
+    }
+    if (buffered) cyd_frame_end(0,0);
+    scout.dirty = false;
+}
+static int scout_row_hit(int x, int y, unsigned count) {
+    if (x < 16 || x >= cyd_width() - 16 || y < SCOUT_ALERT_Y) return -1;
+    const int pitch = scout_alert_pitch(count), row = (y - SCOUT_ALERT_Y) / pitch;
+    return row < (int)count && (y - SCOUT_ALERT_Y) % pitch < SCOUT_ALERT_H(pitch) ? row : -1;
+}
+
+/* Display rows; the list depends on the board (SD wallpapers, touch calibration). */
+enum { SCOUT_DISP_ORIENTATION, SCOUT_DISP_FLIP, SCOUT_DISP_WALLPAPER, SCOUT_DISP_NEXT_IMAGE, SCOUT_DISP_OPACITY,
+       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_ROWS };
+static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
+    unsigned n = 0;
+    rows[n++] = SCOUT_DISP_ORIENTATION;
+    rows[n++] = SCOUT_DISP_FLIP;
+    rows[n++] = SCOUT_DISP_WALLPAPER;
+    if (CONFIG_CYD_C5_TOUCH) rows[n++] = SCOUT_DISP_NEXT_IMAGE;   /* wallpapers from the SD card */
+    if (cyd_frame_ready()) rows[n++] = SCOUT_DISP_OPACITY;
+    rows[n++] = SCOUT_DISP_START;
+    if (CONFIG_CYD_C5_TOUCH && !CYD_TOUCH_I2C) rows[n++] = SCOUT_DISP_TOUCH_CAL;
+    return n;
+}
+
+static void scout_draw_settings_page(void) {
+    if (scout.page == SCOUT_DISPLAY) {
+        static const char *const modes[] = {"Main", "All", "Off"};
+        char opacity[8];
+        snprintf(opacity, sizeof(opacity), "%u%%", scout_opacity_percent[scout_opacity]);
+        uint8_t ids[SCOUT_DISP_ROWS];
+        scout_row_t rows[SCOUT_DISP_ROWS];
+        const unsigned count = scout_display_rows(ids);
+        for (unsigned i = 0; i < count; i++) {
+            switch (ids[i]) {
+            case SCOUT_DISP_ORIENTATION: rows[i] = (scout_row_t){"Orientation", cyd_landscape() ? "Landscape" : "Portrait", true}; break;
+            case SCOUT_DISP_FLIP: rows[i] = (scout_row_t){"Flip 180", cyd_flipped() ? "On" : "Off", cyd_flipped()}; break;
+            case SCOUT_DISP_WALLPAPER: rows[i] = (scout_row_t){"Wallpaper", modes[cyd_wallpaper_mode()], true}; break;
+            case SCOUT_DISP_NEXT_IMAGE: rows[i] = (scout_row_t){"Next wallpaper image", NULL, false}; break;
+            case SCOUT_DISP_OPACITY: rows[i] = (scout_row_t){"Button opacity", opacity, true}; break;
+            case SCOUT_DISP_START: rows[i] = (scout_row_t){"Start page", scout_start_pages[scout.start_page].label, true}; break;
+            case SCOUT_DISP_TOUCH_CAL: rows[i] = (scout_row_t){"Calibrate touch", NULL, false}; break;
+            }
+        }
+        scout_draw_rows("Display", rows, count);
+        return;
+    }
+    if (scout.page == SCOUT_SIGNAL_SETTINGS) {
+        char calibrate[32];
+        snprintf(calibrate, sizeof(calibrate), "Calibrate %s", scout_kind_names[scout_settings_kind]);
+        scout_row_t rows[2];
+        unsigned n = 0;
+        if (scout_settings_kind == CYD_SIGNAL_ANALOG)
+            rows[n++] = (scout_row_t){"Auto rescan", scout.auto_rescan ? "On" : "Off", scout.auto_rescan};
+        rows[n++] = (scout_row_t){calibrate, NULL, false};
+        scout_draw_rows(scout_kind_names[scout_settings_kind], rows, n);
+        return;
+    }
+    /* The hub: 2 x 3 tiles. Signal types carry their colour bar; Display and Calibration an icon. */
+    const int width = cyd_width(), height = cyd_height();
+    const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54), white = CYD_RGB(238,243,250);
+    const bool buffered = scout_wallpaper_visible() && cyd_frame_begin();
+    const scout_bg_label_t heading[] = {{SCOUT_TITLE_X,8,"Settings",white,CYD_FONT_TITLE}};
+    scout_background(0,height,bg,heading,1);
+    scout_back_button(button,white);
+    static const char *const labels[] = {"Analog", "Digital", "Control", "Remote ID", "Display", "Calibration"};
+    const int tile_w = (width - 40) / 2, tile_h = (height - 42 - 6 - 12) / 3;
+    for (int i = 0; i < 6; i++) {
+        const int x = 16 + (i % 2) * (tile_w + 8), y = 42 + (i / 2) * (tile_h + 6);
+        scout_round(x,y,tile_w,tile_h,10,button);
+        if (i < 4) cyd_fill(x + 10, y + tile_h / 2 - 11, 5, 22, scout_kind_colours[i + 1]);
+        else scout_icon(i == 4 ? SCOUT_ICON_COMPOSITE : SCOUT_ICON_SETTINGS, x + 10, y + tile_h / 2 - 7,
+                        CYD_RGB(64,218,190));
+        cyd_label(x + 24 + (tile_w - 24 - cyd_label_width(labels[i],CYD_FONT_UI)) / 2, y + tile_h / 2 - 8,
+                  labels[i], white, button, CYD_FONT_UI);
+    }
+    if (buffered) cyd_frame_end(0,0);
+    scout.dirty = false;
+}
+
+static void scout_settings_input(int x, int y) {
+    if (x >= 8 && x < 66 && y >= 6 && y < 34) {   /* Back: sub-pages to Settings, Settings to the menu */
+        scout_open_page(scout.page == SCOUT_SETTINGS ? SCOUT_MENU : SCOUT_SETTINGS);
+        scout.dirty = true;
+        return;
+    }
+    if (scout.page == SCOUT_DISPLAY) {
+        uint8_t ids[SCOUT_DISP_ROWS];
+        const unsigned count = scout_display_rows(ids);
+        const int row = scout_row_hit(x, y, count);
+        if (row < 0) return;
+        switch (ids[row]) {
+        case SCOUT_DISP_ORIENTATION: scout_apply_orientation(!cyd_landscape(), cyd_flipped()); break;
+        case SCOUT_DISP_FLIP: scout_apply_orientation(cyd_landscape(), !cyd_flipped()); break;
+        case SCOUT_DISP_WALLPAPER: scout_navigation_action(SCOUT_NAV_WALLPAPER_MODE); break;
+        case SCOUT_DISP_NEXT_IMAGE: scout_navigation_action(SCOUT_NAV_WALLPAPER); break;
+        case SCOUT_DISP_OPACITY: scout_cycle_opacity(); break;
+        case SCOUT_DISP_START: scout_navigation_action(SCOUT_NAV_START_PAGE); break;
+        case SCOUT_DISP_TOUCH_CAL: scout_navigation_action(SCOUT_NAV_CALIBRATE); break;
+        }
+        scout.dirty = true;
+        return;
+    }
+    if (scout.page == SCOUT_SIGNAL_SETTINGS) {
+        const bool analog = scout_settings_kind == CYD_SIGNAL_ANALOG;
+        const int row = scout_row_hit(x, y, analog ? 2 : 1);
+        if (row < 0) return;
+        if (analog && row == 0) scout_toggle_rescan();
+        else {
+            scout_open_page(SCOUT_SIGNAL_CAL);
+            scout_cal_select(SCOUT_CAL_ANALOG + scout_settings_kind - CYD_SIGNAL_ANALOG);
+        }
+        scout.dirty = true;
+        return;
+    }
+    const int width = cyd_width(), tile_w = (width - 40) / 2, tile_h = (cyd_height() - 42 - 6 - 12) / 3;
+    if (x < 16 || y < 42) return;
+    const int col = (x - 16) / (tile_w + 8), row = (y - 42) / (tile_h + 6);
+    if (col > 1 || row > 2 || (x - 16) % (tile_w + 8) >= tile_w || (y - 42) % (tile_h + 6) >= tile_h) return;
+    const int tile = row * 2 + col;
+    if (tile < 4) { scout_settings_kind = (uint8_t)(CYD_SIGNAL_ANALOG + tile); scout_open_page(SCOUT_SIGNAL_SETTINGS); }
+    else if (tile == 4) scout_open_page(SCOUT_DISPLAY);
+    else scout_open_page(SCOUT_SIGNAL_CAL);
+    scout.dirty = true;
+}
 #else
+static void scout_draw_settings_page(void) { scout_draw_settings(); }
+static void scout_settings_input(int x, int y) { (void)x; (void)y; }
 static void scout_load_alerts(void) {}
+static void scout_cycle_opacity(void) {}
 static void scout_alerts_step(int64_t now) { (void)now; }
 static bool scout_power_step(int64_t now) { (void)now; return false; }
 static void scout_alert_filter(unsigned *hz, int64_t now) { (void)hz; (void)now; }
