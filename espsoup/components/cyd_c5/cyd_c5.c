@@ -13,9 +13,7 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "cyd_font.h"
-#if CYD_TOUCH_I2C
-#include "driver/i2c_master.h"
-#endif
+#include "cyd_board.h"
 
 #ifndef CONFIG_CYD_C5_TOUCH
 #define CONFIG_CYD_C5_TOUCH 0            /* Kconfig leaves a disabled bool undefined */
@@ -77,7 +75,12 @@ static esp_err_t bus_open(void) {
 
 #if CYD_TOUCH_I2C
 /* CST816S: its INT only pulses, so "down" is the finger count read over I2C. */
-static i2c_master_dev_handle_t cst_dev;
+static i2c_master_dev_handle_t cst_dev, exio_dev;
+i2c_master_bus_handle_t cyd_i2c_bus;
+void cyd_speaker_amp(bool on) {
+    const uint8_t out[2] = {0x01, on ? 0x03 : 0x02};   /* output register: P1 touch reset high, P0 amp */
+    if (exio_dev) i2c_master_transmit(exio_dev, out, 2, 20);
+}
 static bool cst_read(int *x, int *y) {
     uint8_t reg = 0x02, d[5];
     if (!cst_dev || i2c_master_transmit_receive(cst_dev, &reg, 1, d, sizeof(d), 20) != ESP_OK) return false;
@@ -90,9 +93,11 @@ static void touch_i2c_init(void) {
         .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7, .flags.enable_internal_pullup = true };
     i2c_master_bus_handle_t h;
     if (i2c_new_master_bus(&bus, &h) != ESP_OK) { printf("SCOUT touch I2C bus failed\n"); return; }
+    cyd_i2c_bus = h;
     i2c_master_dev_handle_t exio;
     i2c_device_config_t cfg = { .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x20, .scl_speed_hz = 400000 };
     if (i2c_master_bus_add_device(h, &cfg, &exio) == ESP_OK) {
+        exio_dev = exio;
         /* TCA9554: P0 speaker amp off, P1 touch reset; pulse the reset low, then release. */
         const uint8_t low[2] = {0x01, 0x00}, high[2] = {0x01, 0x02}, dir[2] = {0x03, 0xFC};
         i2c_master_transmit(exio, low, 2, 20);
@@ -107,9 +112,16 @@ static void touch_i2c_init(void) {
     if (i2c_master_transmit(cst_dev, no_sleep, 2, 20) != ESP_OK) printf("SCOUT touch controller not answering\n");
 }
 bool cyd_touch_down(void) { int x, y; return cst_read(&x, &y); }
+bool cyd_power_key(void) {
+    uint8_t reg = 0x00, in = 0xFF;   /* TCA9554 input port; PWR_KEY (P4) is pulled up, pressed = low */
+    if (!exio_dev || i2c_master_transmit_receive(exio_dev, &reg, 1, &in, 1, 20) != ESP_OK) return false;
+    return !(in & 0x10);
+}
 #elif CYD_PIN_TP_IRQ >= 0
+bool cyd_power_key(void) { return false; }
 bool cyd_touch_down(void) { return gpio_get_level(CYD_PIN_TP_IRQ) == 0; }
 #else
+bool cyd_power_key(void) { return false; }
 bool cyd_touch_down(void) { return false; }   /* board without a touch panel */
 #endif
 
@@ -231,11 +243,71 @@ static void frame_flush(int from, int to) {
     }
 }
 
+/* ------------------------------------------------------- edge flash */
+/* With a PSRAM frame buffer every draw also lands in it, so it always shadows the screen:
+ * the edge flash blends over that copy and restores the edges from it. */
+#define BORDER_W 18
+static uint16_t border_colour;
+static unsigned border_strength;
+static bool border_dirty;
+
+static void border_touch(int x, int y, int w, int h) {
+    if (border_strength && (x < BORDER_W || y < BORDER_W ||
+                            x + w > cyd_width() - BORDER_W || y + h > cyd_height() - BORDER_W))
+        border_dirty = true;   /* the draw covered part of the flash: send it again */
+}
+
+static uint16_t blend(uint16_t wire, uint16_t colour_wire, unsigned alpha) {
+    const unsigned a = (uint16_t)(wire >> 8 | wire << 8), c = (uint16_t)(colour_wire >> 8 | colour_wire << 8);
+    const unsigned r = ((a >> 11) * (255 - alpha) + (c >> 11) * alpha) / 255;
+    const unsigned g = (((a >> 5) & 63) * (255 - alpha) + ((c >> 5) & 63) * alpha) / 255;
+    const unsigned b = ((a & 31) * (255 - alpha) + (c & 31) * alpha) / 255;
+    const uint16_t v = (uint16_t)(r << 11 | g << 5 | b);
+    return (uint16_t)(v >> 8 | v << 8);
+}
+
+static void border_strip(int x0, int y0, int sw, int sh) {
+    const int width = cyd_width(), height = cyd_height();
+    const size_t capacity = CYD_MAX_W * CYD_BAND_LINES;
+    size_t n = 0;
+    lcd_window(x0, y0, sw, sh);
+    for (int y = y0; y < y0 + sh; y++)
+        for (int x = x0; x < x0 + sw; x++) {
+            uint16_t px = frame_buf[y * width + x];
+            int d = x < y ? x : y;
+            if (width - 1 - x < d) d = width - 1 - x;
+            if (height - 1 - y < d) d = height - 1 - y;
+            if (border_strength && d < BORDER_W) {   /* quadratic fade: solid at the edge, gone at BORDER_W */
+                const unsigned depth = (unsigned)(BORDER_W - d);
+                px = blend(px, border_colour, border_strength * depth * depth / (BORDER_W * BORDER_W));
+            }
+            band_buf[n++] = px;
+            if (n == capacity) { lcd_data(band_buf, n * 2); n = 0; }
+        }
+    if (n) lcd_data(band_buf, n * 2);
+}
+
+bool cyd_border(uint16_t colour, unsigned strength) {
+    if (!frame_buf || frame_open) return false;
+    if (strength > 255) strength = 255;
+    if (strength == border_strength && (!strength || colour == border_colour) && !border_dirty) return true;
+    border_colour = colour;
+    border_strength = strength;
+    border_dirty = false;
+    const int width = cyd_width(), height = cyd_height();
+    border_strip(0, 0, width, BORDER_W);
+    border_strip(0, height - BORDER_W, width, BORDER_W);
+    border_strip(0, BORDER_W, BORDER_W, height - 2 * BORDER_W);
+    border_strip(width - BORDER_W, BORDER_W, BORDER_W, height - 2 * BORDER_W);
+    return true;
+}
+
 void cyd_frame_end(int skip_from, int skip_to) {
     if (!frame_open) return;
     frame_open = false;
     frame_flush(0, skip_from);
     frame_flush(skip_to, cyd_height());
+    if (border_strength) border_dirty = true;
 }
 
 static bool clip(int *x, int *y, int *w, int *h) {
@@ -256,6 +328,11 @@ void cyd_blit(int x, int y, int w, int h, const uint16_t *px) {
             memcpy(frame_buf + (y + row) * width + x, px + row * w, (size_t)w * sizeof(*px));
         return;
     }
+    if (frame_buf && x >= 0 && y >= 0 && w <= cyd_width() - x && h <= cyd_height() - y) {
+        for (int row = 0; row < h; row++)   /* keep the shadow copy current */
+            memcpy(frame_buf + (y + row) * cyd_width() + x, px + row * w, (size_t)w * sizeof(*px));
+        border_touch(x, y, w, h);
+    }
     lcd_window(x, y, w, h);
     lcd_data(px, (size_t)w * h * 2);
 }
@@ -269,6 +346,14 @@ void cyd_fill(int x, int y, int w, int h, uint16_t colour) {
             for (int col = 0; col < w; col++) dst[col] = colour;
         }
         return;
+    }
+    if (frame_buf) {   /* keep the shadow copy current */
+        const int width = cyd_width();
+        for (int row = 0; row < h; row++) {
+            uint16_t *dst = frame_buf + (y + row) * width + x;
+            for (int col = 0; col < w; col++) dst[col] = colour;
+        }
+        border_touch(x, y, w, h);
     }
     unsigned chunk = CYD_MAX_W * CYD_BAND_LINES;
     unsigned total = (unsigned)w * h;
@@ -313,6 +398,11 @@ int cyd_text(int x, int y, const char *s, uint16_t fg, uint16_t bg, int scale) {
 }
 
 void cyd_backlight(bool on) { bl_on = on; gpio_set_level(CYD_PIN_BL, on ? 1 : 0); }
+
+void cyd_display_sleep(bool sleep) {
+    if (sleep) { cyd_backlight(false); lcd_cmd(0x10, NULL, 0); }   /* SLPIN */
+    else { lcd_cmd(0x11, NULL, 0); vTaskDelay(pdMS_TO_TICKS(120)); cyd_backlight(true); }   /* SLPOUT */
+}
 
 bool cyd_boot_pressed(void) {
     gpio_set_direction(CYD_PIN_BOOT, GPIO_MODE_INPUT);
@@ -463,6 +553,7 @@ esp_err_t cyd_init(void) { return cyd_init_with_bus_hook(NULL); }
 esp_err_t cyd_init_with_bus_hook(void (*setup)(void)) {
     if (!band_buf) band_buf = heap_caps_malloc(CYD_MAX_XFER, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if (!band_buf) return ESP_ERR_NO_MEM;
+    cyd_frame_ready();   /* from the first draw on, the PSRAM frame buffer shadows the screen */
     gpio_reset_pin(CYD_PIN_BL);
     ctl_pins();
     gpio_set_level(CYD_PIN_BL, 0);

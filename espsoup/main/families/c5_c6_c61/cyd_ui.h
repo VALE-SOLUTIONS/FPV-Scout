@@ -907,11 +907,16 @@ static void scout_wheel_input(int64_t now) {
 #endif
 #endif
 
+static void scout_alerts_input(int x, int y);   /* scout_alerts.h */
+static bool scout_touch_gate(bool down, int *x, int *y);
+static void scout_alert_buttons(bool boot, int64_t now);
 static void scout_input(void) {
     int x, y;
-    bool down = cyd_touch(&x, &y);
+    bool down = scout_touch_gate(cyd_touch(&x, &y), &x, &y);   /* taps on release; 1.5 s hold = dismiss; dark screen rules */
     if (down && !scout.touching && scout.tuner_open) {
         scout_tuner_input(x, y);
+    } else if (down && !scout.touching && scout.page == SCOUT_ALERTS) {
+        scout_alerts_input(x,y);
     } else if (down && !scout.touching && scout.page == SCOUT_SIGNAL_LOG) {
         scout_log_input(x,y);
     } else if (down && !scout.touching && scout.page == SCOUT_SIGNAL_CAL) {
@@ -924,6 +929,12 @@ static void scout_input(void) {
         const int action = single && x >= 12 && x < cyd_width() - 12 &&
                            y >= SCOUT_BUTTON_Y && y < SCOUT_BUTTON_Y + SCOUT_BUTTON_H
             ? SCOUT_NAV_LEFT : scout_navigation(scout.page, x, y, cyd_landscape());
+#ifndef SCOUT_S3_PORT
+        if (action == SCOUT_NAV_LED_TEST) {   /* the former LED / Sound row opens Settings > Alerts */
+            scout_open_page(SCOUT_ALERTS);
+            scout.dirty = true;
+        } else
+#endif
         if (action == SCOUT_NAV_LED_TEST) {
             /* The former Test LED button is split: LED on/off left, Sound on/off right. */
             const int left = cyd_landscape() ? cyd_width() / 2 + 6 : 16;
@@ -952,6 +963,8 @@ static void scout_input(void) {
 #if CONFIG_CYD_C5_ENCODER
     scout_wheel_input(now);
 #endif
+#elif !defined(SCOUT_S3_PORT)
+    scout_alert_buttons(boot, esp_timer_get_time());   /* BOOT: dismiss / ignore / mute (scout_alerts.h) */
 #else
     if (boot && !scout.boot_down && scout.page==SCOUT_SCAN_PAGE && !scout.video_full) {
         if (scout.scan.mode == FPV_HIT || scout.scan.mode == FPV_LOCK) scout_start_auto(false);
@@ -1606,6 +1619,12 @@ static void scout_draw_settings(void) {
         scout_round(16,SCOUT_CALIBRATE_Y,utility_w,SCOUT_SETTING_H,9,button);
         scout_center(16,SCOUT_CALIBRATE_Y+9,utility_w,"Calibrate touch",white,button);
     }
+#ifndef SCOUT_S3_PORT
+    /* The former Test LED button: now the way into the Alerts page (voice, clicks, flash, LED). */
+    scout_round(test_x,test_y,utility_w,SCOUT_SETTING_H,9,button);
+    scout_center(test_x,test_y+9,utility_w,"Alerts",white,button);
+    (void)muted;
+#else
     /* The former Test LED button, split: LED on/off and Sound on/off (switching on tests it). */
     const int toggle_w = (utility_w - 6) / 2;
     scout_round(test_x,test_y,toggle_w,SCOUT_SETTING_H,9,button);
@@ -1616,6 +1635,7 @@ static void scout_draw_settings(void) {
                  toggle_w < 74 ? (scout_sound_on ? "Snd On" : "Snd Off") :   /* landscape half: 66 px */
                  scout_sound_on ? "Sound On" : "Sound Off",
                  CONFIG_CYD_C5_BUZZER_GPIO < 0 ? muted : white,button);
+#endif
     if (buffered) cyd_frame_end(0,0);
     scout.dirty=false;
 }
@@ -2055,11 +2075,13 @@ static void scout_draw_bench(int64_t now) {
     scout.last_draw=now;
     scout.dirty=false;
 }
+#include "scout_alerts.h"
 static void cyd_ui_init(void) {
     if (cyd_init_with_bus_hook(cyd_wallpaper_init) != ESP_OK) return;
     esp_err_t led_error=cyd_indicator_init();
     if(led_error!=ESP_OK)printf("SCOUT LED init failed: %d\n",(int)led_error);
     scout_load_indicator();
+    scout_load_alerts();
     const char *title = "FPV Scout", *subtitle = "RF receiver";
     cyd_label((cyd_width()-cyd_label_width(title,CYD_FONT_TITLE))/2,cyd_height()/2-57,
               title,CYD_RGB(238,243,250),CYD_BLACK,CYD_FONT_TITLE);
@@ -2397,9 +2419,9 @@ static void scout_scan_refresh(int64_t now) {
         } else scout_video_render(esp_timer_get_time());
     }
     bool sync=scout.scan.last_sync && now-scout.scan.last_sync<1000000;
-    const int32_t strength = scout_rssi(now);
-    scout_led_analog_hz = scout_indicator_rate(held && sync && !scout.errors && strength != INT32_MIN,
-        strength, now - scout.spectrum_updated);
+    /* Geiger rate = link quality / 10 clicks per second (LQ 100 % -> 10/s), at least 1 while locked. */
+    const int lq = scout_lq();
+    scout_led_analog_hz = held && sync && !scout.errors && lq >= 0 ? (lq >= 20 ? (unsigned)lq / 10 : 1) : 0;
 }
 
 static void scout_shortlist(fpv_evidence_t evidence) {
@@ -2907,12 +2929,13 @@ static void scout_indicator_update(int64_t now) {
         hz[CYD_SIGNAL_ANALOG] = 5;   /* the menu sweep keeps the channel, not its strength */
     const scout_rf_hit_t rf = scout.page == SCOUT_SCAN_PAGE ? scout.digital.shown : scout.all.digital.shown;
     if (rf.kind && rf.mhz) hz[CYD_SIGNAL_DIGITAL] = scout_indicator_rate(true, rf.contrast, 0);
-    /* Control links: signal level in dBFS; Remote ID: received dBm. Uncalibrated display scales. */
+    /* Control links: link quality / 10 clicks per second, like analog; Remote ID: received dBm
+     * (an uncalibrated display scale). */
     const scout_control_t *c = &scout.control;
     if (c->elrs_hops >= 2 && now - c->elrs_at < 8000000)
-        hz[CYD_SIGNAL_CONTROL] = scout_indicator_scale(c->elrs.dbfs, -60, -10);
+        hz[CYD_SIGNAL_CONTROL] = c->elrs.quality >= 20 ? c->elrs.quality / 10 : 1;
     if (c->dji_matches >= 2 && now - c->dji_at < 8000000) {
-        const unsigned dji = scout_indicator_scale(c->dji.dbfs, -60, -10);
+        const unsigned dji = c->dji.quality >= 20 ? c->dji.quality / 10 : 1;
         if (dji > hz[CYD_SIGNAL_CONTROL]) hz[CYD_SIGNAL_CONTROL] = dji;
     }
     for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i) {
@@ -2921,6 +2944,7 @@ static void scout_indicator_update(int64_t now) {
         const unsigned rid = scout_indicator_scale(scout_rid->aircraft[i].packet.rssi, -95, -40);
         if (rid > hz[CYD_SIGNAL_REMOTE_ID]) hz[CYD_SIGNAL_REMOTE_ID] = rid;
     }
+    scout_alert_filter(hz, now);   /* sensitivity, mute, snooze and ignored signals */
     cyd_signal_t kind = CYD_SIGNAL_NONE;
     if (scout.page == SCOUT_SCAN_PAGE) kind = hz[CYD_SIGNAL_ANALOG] ? CYD_SIGNAL_ANALOG : CYD_SIGNAL_DIGITAL;
     else if (scout.page == SCOUT_CONTROL) kind = CYD_SIGNAL_CONTROL;
@@ -2930,9 +2954,14 @@ static void scout_indicator_update(int64_t now) {
     cyd_indicator_signal(kind, hz[kind]);
 }
 
+static void scout_page_step(int64_t now);
 static void cyd_ui_step(void) {
     if (!scout.up) return;
-    int64_t now = esp_timer_get_time();
+    if (scout_power_step(esp_timer_get_time())) { vTaskDelay(pdMS_TO_TICKS(40)); return; }   /* powered down */
+    scout_page_step(esp_timer_get_time());
+    scout_alerts_step(esp_timer_get_time());   /* after the page drew: the edge flash goes on top */
+}
+static void scout_page_step(int64_t now) {
     if (scout.host) {
         scout.host = false;
         if (scout.rechecking) scout_complete_recheck(-1, now);
@@ -2997,6 +3026,10 @@ static void cyd_ui_step(void) {
     }
     if (scout.page == SCOUT_SIGNAL_LOG) {
         if (scout.dirty || now - scout.last_draw >= 1000000) scout_draw_signal_log(now);
+        return;
+    }
+    if (scout.page == SCOUT_ALERTS) {
+        if (scout.dirty) scout_draw_alerts();
         return;
     }
     if (scout.page!=SCOUT_SCAN_PAGE) {
