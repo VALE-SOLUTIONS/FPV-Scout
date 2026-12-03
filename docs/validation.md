@@ -1,4 +1,4 @@
-# FPV Scout hardware validation
+# SignalScout hardware validation
 
 ## 1.19.0 scanning main menu and signal calibration
 

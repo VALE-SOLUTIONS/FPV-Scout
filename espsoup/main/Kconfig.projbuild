@@ -3,7 +3,7 @@ config SCOUT_BOARD_AMOLED206
     depends on IDF_TARGET_ESP32S3
     default n
 
-menu "FPVScout S3-C5 UART link"
+menu "SignalScout S3-C5 UART link"
     config SCOUT_LINK_TX
         int "UART1 TX GPIO"
         range 0 48

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Board-independent canvas API used by FPV Scout's shared main views/fonts. */
+ * Board-independent canvas API used by SignalScout's shared main views/fonts. */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>

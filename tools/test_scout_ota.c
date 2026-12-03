@@ -1,5 +1,5 @@
 /* C5 update-over-link helpers: image sizing, the physical gate and wire types.
- * Optional argv[1]: a real ESP32-C5 fpv_scout.bin, whose parsed size must equal the file size. */
+ * Optional argv[1]: a real ESP32-C5 signal_scout.bin, whose parsed size must equal the file size. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,6 +1,6 @@
-# FPV Scout source
+# SignalScout source
 
-This directory contains the current FPV Scout scanner for the RockBase NM-CYD-C5. The `espsoup` directory name is retained because the scanner reuses ESPsoup's receive-only RF backend.
+This directory contains the current SignalScout scanner for the RockBase NM-CYD-C5. The `espsoup` directory name is retained because the scanner reuses ESPsoup's receive-only RF backend.
 
 See the [project README](../README.md), [scanner guide](../docs/scanner.md), and [validation record](../docs/validation.md). The original upstream description is preserved in [README-ESPsoup.md](README-ESPsoup.md).
 

@@ -29,7 +29,7 @@ extern void rom_pbus_xpd_tx_off(void);
 extern void rom_pbus_xpd_rx_on(unsigned);
 extern void rom_set_rxclk_en(unsigned);
 #else
-/* Reuse FPV Scout's 5 GHz tuning path (including phy_param crystal selection). */
+/* Reuse SignalScout's 5 GHz tuning path (including phy_param crystal selection). */
 #include "../targets/esp32c5/chip.h"
 extern void phy_stop_tx_tone(unsigned);
 extern void phy_pbus_workmode(void);

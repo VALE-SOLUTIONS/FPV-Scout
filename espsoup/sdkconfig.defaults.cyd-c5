@@ -27,6 +27,6 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
 # CONFIG_SPI_MASTER_IN_IRAM is not set
 # CONFIG_SPI_MASTER_ISR_IN_IRAM is not set
 
-# Single factory app: boots directly to FPV Scout.
+# Single factory app: boots directly to SignalScout.
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-cyd-c5.csv"

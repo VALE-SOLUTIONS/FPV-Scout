@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Actual FPV Scout main UI, with S3 board and remote C5 receive backends. */
+ * Actual SignalScout main UI, with S3 board and remote C5 receive backends. */
 #pragma once
 #include "dsps_fft2r.h"
 #include "control_ddc.h"
