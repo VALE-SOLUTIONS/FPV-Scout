@@ -1,4 +1,4 @@
-# FPV Scout - RockBase NM-CYD-C5
+# SignalScout - RockBase NM-CYD-C5
 
 Standalone receive-only **FPV link scanning** on the RockBase NM-CYD-C5, with selectable portrait and landscape layouts, full-width analog video and a spectrum display.
 
@@ -11,9 +11,9 @@ Standalone receive-only **FPV link scanning** on the RockBase NM-CYD-C5, with se
 
 ## Install
 
-[Download the offline installer from the latest release](https://github.com/VALE-SOLUTIONS/FPV-Scout/releases/latest/download/FPV-Scout-Offline-Flasher.html). Open the HTML in desktop Chrome or Edge and connect the native USB-C port on the RockBase NM-CYD-C5. **Connect board** enters download mode automatically.
+[Download the offline installer from the latest release](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest/download/SignalScout-Offline-Flasher.html). Open the HTML in desktop Chrome or Edge and connect the native USB-C port on the RockBase NM-CYD-C5. **Connect board** enters download mode automatically.
 
-To try the controls before installing, [download the offline simulator](https://github.com/VALE-SOLUTIONS/FPV-Scout/releases/download/v1.19.0/FPV-Scout-Offline-Simulator.html) and open it from disk. It runs in your browser with demo signals and needs no CYD. [Simulator guide](https://github.com/VALE-SOLUTIONS/FPV-Scout/wiki/Offline-Simulator)
+To try the controls before installing, [download the offline simulator](https://github.com/VALE-SOLUTIONS/SignalScout/releases/download/v1.19.0/SignalScout-Offline-Simulator.html) and open it from disk. It runs in your browser with demo signals and needs no CYD. [Simulator guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator)
 
 ## Features
 
@@ -31,7 +31,7 @@ To try the controls before installing, [download the offline simulator](https://
 - **Spectrum mode** shows a live trace, peak frequency and scrolling waterfall for 2.4 GHz or 5.8 GHz. **Hold** pauses the display.
 - **Control Link Scanner** shows a 2.4 GHz waterfall and experimental ExpressLRS LoRa and DJI OcuSync alerts, with repeatability, RSSI and LQ readouts.
 - **RemoteID Check** listens for Wi-Fi Beacon, Wi-Fi NAN and Bluetooth LE broadcasts. Recent reports show the broadcast ID when available, transport, signal strength and age.
-- **Signal Calibration** saves separate on-board bench references for analog video, digital video, control links and Remote ID. [Step-by-step calibration guide](https://github.com/VALE-SOLUTIONS/FPV-Scout/wiki/Signal-Calibration)
+- **Signal Calibration** saves separate on-board bench references for analog video, digital video, control links and Remote ID. [Step-by-step calibration guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Signal-Calibration)
 - **Persistent Signal Log** keeps up to 32 entries across restarts. Tap for frequency, band, strength and first-seen, last-seen and signal-loss times. Save to microSD as CSV or clear the log.
 - **Red signal LED** blinks from 1 to 30 Hz based on relative signal strength while a signal is locked. **Test LED** runs the 1, 5 and 30 Hz blink rates.
 - **Portrait and landscape** layouts save your preference and keep separate touch calibrations.
@@ -42,7 +42,7 @@ To try the controls before installing, [download the offline simulator](https://
 
 ## Use and build
 
-- [FPV Scout Wiki](https://github.com/VALE-SOLUTIONS/FPV-Scout/wiki)
+- [SignalScout Wiki](https://github.com/VALE-SOLUTIONS/SignalScout/wiki)
 - [Offline flasher build source and instructions](tools/offline-flasher)
 - [Installation, recovery, calibration and controls](docs/scanner.md)
 - [Validation and remaining hardware checks](docs/validation.md)
@@ -56,6 +56,8 @@ The firmware source is in `espsoup/`. The tagged source and pinned build instruc
 
 The radio backend, FFT and capture engine derive from [ESPsoup](https://github.com/pit711/espsoup-firmware) by Peter Holzhauser and contributors, based on [ESPARGOS ESP-SDR](https://github.com/ESPARGOS/esp-sdr). Their GPL-3.0-or-later source notices, [LICENSE](espsoup/LICENSE) and [NOTICE](espsoup/NOTICE) are retained.
 
-The LCD video renderer adapts the earlier NM-CYD-C5 port of **C5VRX by Twotoz and the C5VRX contributors**, based on upstream commit `8b60fef0f43f43a5305d941568c5975386867fc0`: [canonical source](https://github.com/Twotoz/C5VRX), [official website and Discord invite](https://twotoz.github.io/C5VRX/). It reuses snapshot FM discrimination, sync timing and grayscale line placement, with provenance and changes recorded in [recovered sources](docs/reused-sources.md). FPV Scout is an independent project. The combined firmware uses [GPL-3.0-only](LICENSE). See the original [C5VRX branding terms](licenses/C5VRX-branding.md) and [component notices](docs/reused-sources.md).
+The LCD video renderer adapts the earlier NM-CYD-C5 port of **C5VRX by Twotoz and the C5VRX contributors**, based on upstream commit `8b60fef0f43f43a5305d941568c5975386867fc0`: [canonical source](https://github.com/Twotoz/C5VRX), [official website and Discord invite](https://twotoz.github.io/C5VRX/). It reuses snapshot FM discrimination, sync timing and grayscale line placement, with provenance and changes recorded in [recovered sources](docs/reused-sources.md). SignalScout is an independent project. The combined firmware uses [GPL-3.0-only](LICENSE). See the original [C5VRX branding terms](licenses/C5VRX-branding.md) and [component notices](docs/reused-sources.md).
 
 Inter font assets retain their [SIL Open Font License](tools/fonts/OFL.txt), also included beside the generated atlas.
+
+[Branding and compatibility](docs/branding.md) records the rename and preserved release artifacts.

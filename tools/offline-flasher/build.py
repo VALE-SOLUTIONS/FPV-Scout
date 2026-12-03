@@ -60,7 +60,7 @@ def build(packages, app_path, output):
     check_layout(bootloader, partitions, app)
     version = app[48:80].split(b"\0", 1)[0].decode("ascii")
     sections = [("Bootloader", 0x2000, bootloader), ("Partition table", 0x8000, partitions),
-                ("FPV Scout", 0x20000, app)]
+                ("SignalScout", 0x20000, app)]
     manifest = {"version": version, "images": [
         {"name": name, "address": address, "size": len(data), "sha256": digest(data),
          "base64": base64.b64encode(data).decode("ascii")}
@@ -93,7 +93,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packages", type=Path, help="directory containing the pinned npm tarballs")
     parser.add_argument("output", type=Path, help="output HTML file")
-    parser.add_argument("--app", type=Path, default=FIRMWARE / "fpv_scout.bin",
+    parser.add_argument("--app", type=Path, default=FIRMWARE / "signal_scout.bin",
                         help="path to a released app with a SHA256SUMS.txt in the same folder")
     args = parser.parse_args()
     build(args.packages, args.app, args.output)

@@ -1,6 +1,6 @@
 # Source and component notices
 
-The combined FPV Scout firmware is distributed under [GPL-3.0-only](../LICENSE). The source tree retains the original license notices for individual components. The [build guide](build.md) identifies the ESP-IDF revision and release configuration.
+The combined SignalScout firmware is distributed under [GPL-3.0-only](../LICENSE). The source tree retains the original license notices for individual components. The [build guide](build.md) identifies the ESP-IDF revision and release configuration.
 
 | Component | Source and license |
 |---|---|
@@ -13,6 +13,6 @@ The combined FPV Scout firmware is distributed under [GPL-3.0-only](../LICENSE).
 | PNG and GIF decoding | [stb_image 2.34](https://github.com/nothings/stb/blob/1da9ade1e66195252114f5da497f244704a6c58d/stb_image.h), by Sean Barrett and contributors. The vendored header retains the upstream license. |
 | Offline installer | [esptool-js and its dependencies](../tools/offline-flasher), with their licenses embedded in the offline HTML. |
 
-The C5VRX-derived receiver adapts the earlier NM-CYD-C5 LCD port's FM discriminator, pulse detection, field reference and grayscale line drawing. FPV Scout uses finite 16,380-sample IQ10 snapshots at 20 MS/s, tracks field timing between captures, and keeps recent clean pixels when sync drops briefly. The port added the video pane, touch and orientation handling, spectrum integration and the fullscreen view.
+The C5VRX-derived receiver adapts the earlier NM-CYD-C5 LCD port's FM discriminator, pulse detection, field reference and grayscale line drawing. SignalScout uses finite 16,380-sample IQ10 snapshots at 20 MS/s, tracks field timing between captures, and keeps recent clean pixels when sync drops briefly. The port added the video pane, touch and orientation handling, spectrum integration and the fullscreen view.
 
-FPV Scout is an independent project. The UI and documentation screenshots use the project's own interface and simulated signals.
+SignalScout is an independent project. The UI and documentation screenshots use the project's own interface and simulated signals.

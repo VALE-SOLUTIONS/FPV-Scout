@@ -23,7 +23,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${scout_version_
 file(STRINGS "${scout_version_header}" scout_version_line
     REGEX "^#define SCOUT_BUILD_VERSION \"[0-9.]+\"$")
 string(REGEX MATCH "[0-9.]+" PROJECT_VER "${scout_version_line}")
-project(fpv_scout)
+project(signal_scout)
 
 if(IDF_TARGET STREQUAL "esp32c5" AND CONFIG_ESPSOUP_CYD_UI)
     # ESP-IDF's FatFs config disables exFAT. Use the same SDK config with that

@@ -39,4 +39,4 @@ Board-backup*/
 SC[0-9]*.CSV
 .env
 offline-packages/
-/FPV-Scout-Offline-Flasher.html
+/SignalScout-Offline-Flasher.html
