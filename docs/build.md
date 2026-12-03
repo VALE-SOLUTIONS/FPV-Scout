@@ -35,6 +35,6 @@ $defaults = 'sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.cy
 idf.py -C espsoup -B build-ws169 -DIDF_TARGET=esp32c5 "-DSDKCONFIG=build-ws169/sdkconfig" "-DSDKCONFIG_DEFAULTS=$defaults" -DSCOUT_VIDEO_PROBE=OFF build
 ```
 
-The output contains `fpv_scout.bin`, `bootloader/bootloader.bin` and `partition_table/partition-table.bin`. Build timestamps and image metadata can differ between machines. See the [release flash layout and checksums](../firmware) and the [offline installer build](../tools/offline-flasher).
+The output contains `signal_scout.bin`, `bootloader/bootloader.bin` and `partition_table/partition-table.bin`. Build timestamps and image metadata can differ between machines. See the [release flash layout and checksums](../firmware) and the [offline installer build](../tools/offline-flasher).
 
 In an MSVC Developer Command Prompt with Cargo on PATH, run `tools\test_rust.cmd`. With a host C compiler available, also run `python tools/test_navigation_runtime.py` and `python tools/test_signal_log_storage.py`. Install the image-test dependency with `python -m pip install -r tools/requirements-fonts.txt` before running `python tools/test_wallpaper.py`. See [validation](validation.md) for the hardware checks.

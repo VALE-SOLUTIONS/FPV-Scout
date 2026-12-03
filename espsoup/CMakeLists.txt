@@ -13,7 +13,7 @@ string(REGEX MATCH "[0-9.]+" PROJECT_VER "${scout_version_line}")
 if(SCOUT_DUAL)
     string(APPEND PROJECT_VER "-headless")
 endif()
-project(fpv_scout)
+project(signal_scout)
 
 if(CONFIG_ESPSOUP_CYD_UI)
     # ESP-IDF's FatFs config disables exFAT. Use the same SDK config with that

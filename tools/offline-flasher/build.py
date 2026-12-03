@@ -93,7 +93,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packages", type=Path, help="directory containing the pinned npm tarballs")
     parser.add_argument("output", type=Path, help="output HTML file")
-    parser.add_argument("--app", type=Path, default=FIRMWARE / "fpv_scout.bin",
+    parser.add_argument("--app", type=Path, default=FIRMWARE / "signal_scout.bin",
                         help="path to a released app with a SHA256SUMS.txt in the same folder")
     args = parser.parse_args()
     build(args.packages, args.app, args.output)

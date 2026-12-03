@@ -28,7 +28,7 @@ async def speak(text, mp3):
 
 def main():
     lines = [l for l in (HERE / 'phrases.txt').read_text().splitlines() if l.strip() and not l.lstrip().startswith('#')]
-    out = Path(tempfile.mkdtemp(prefix='fpv-scout-voice-'))
+    out = Path(tempfile.mkdtemp(prefix='SignalScout-voice-'))
     for line in lines:
         name, text = (s.strip() for s in line.split('|', 1))
         mp3 = out / f'{name}.mp3'

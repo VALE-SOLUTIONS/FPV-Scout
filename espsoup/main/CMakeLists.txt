@@ -61,7 +61,7 @@ if(SCOUT_RUST_CORE)
     find_program(CARGO_EXECUTABLE cargo REQUIRED)
     set(rust_dir "${CMAKE_CURRENT_LIST_DIR}/../rust-scout")
     set(rust_out "${CMAKE_BINARY_DIR}/rust-target")
-    set(rust_lib "${rust_out}/riscv32imac-unknown-none-elf/release/libfpv_scout_core.a")
+    set(rust_lib "${rust_out}/riscv32imac-unknown-none-elf/release/libsignal_scout_core.a")
     add_custom_command(OUTPUT "${rust_lib}"
         COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${rust_out}"
             "${CARGO_EXECUTABLE}" build --manifest-path "${rust_dir}/Cargo.toml"
