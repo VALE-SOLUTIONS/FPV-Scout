@@ -8,7 +8,7 @@ enum { SCOUT_NAV_NONE, SCOUT_NAV_MENU, SCOUT_NAV_SCAN, SCOUT_NAV_SETTINGS,
        SCOUT_NAV_PREVIOUS, SCOUT_NAV_CHANNEL_CENTER, SCOUT_NAV_AUTO_RESCAN, SCOUT_NAV_SPECTRUM,
        SCOUT_NAV_SCAN_DISPLAY, SCOUT_NAV_CONTROL, SCOUT_NAV_REMOTE_ID, SCOUT_NAV_SIGNAL_LOG,
        SCOUT_NAV_HOME_ANALOG, SCOUT_NAV_START_PAGE, SCOUT_NAV_HOME_DIGITAL, SCOUT_NAV_SIGNAL_CAL };
-#ifdef SCOUT_RUST_CORE
+#if defined(SCOUT_RUST_CORE) && CYD_H == 320   /* the Rust copy hard-codes the 240 x 320 layout */
 extern int rust_scout_navigation(unsigned,int,int,bool);
 #define scout_navigation rust_scout_navigation
 #else

@@ -24,7 +24,11 @@
 #else
 #define CYD_W 240
 #endif
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+#define CYD_H 280
+#else
 #define CYD_H 320
+#endif
 #define CYD_MAX_W CYD_H
 
 bool cyd_landscape(void);
@@ -50,6 +54,28 @@ static inline int cyd_height(void) { return cyd_landscape() ? CYD_W : CYD_H; }
 #define CYD_PIN_LED    8      /* WS2812 */
 #define CYD_PIN_BOOT   28
 #define CYD_LCD_X_GAP  34     /* panel columns 34..205 of the ST7789's 240 */
+#define CYD_LCD_Y_GAP  0
+#define CYD_LCD_INVERT 1
+#elif CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* Waveshare ESP32-C5-Touch-LCD-1.69 (schematic + Waveshare BSP): 240x280 ST7789V2, IPS.
+ * LCD reset is an RC on the board; touch reset is TCA9554 P1. No RGB LED, no TF card. */
+#define CYD_PIN_SCK    23
+#define CYD_PIN_MOSI   7
+#define CYD_PIN_MISO   (-1)
+#define CYD_PIN_LCD_CS 27
+#define CYD_PIN_LCD_DC 24
+#define CYD_PIN_LCD_RST (-1)
+#define CYD_PIN_BL     26
+#define CYD_PIN_TP_CS  (-1)
+#define CYD_PIN_TP_IRQ 5      /* CST816S INT */
+#define CYD_PIN_SD_CS  (-1)
+#define CYD_PIN_LED    (-1)
+#define CYD_PIN_BOOT   28
+#define CYD_TOUCH_I2C  1      /* CST816S 0x15 + TCA9554 0x20 on SDA 8 / SCL 9, factory calibrated */
+#define CYD_PIN_I2C_SDA 8
+#define CYD_PIN_I2C_SCL 9
+#define CYD_LCD_X_GAP  0
+#define CYD_LCD_Y_GAP  20     /* panel rows 20..299 of the ST7789's 320 */
 #define CYD_LCD_INVERT 1
 #else
 #define CYD_PIN_SCK   6
@@ -65,7 +91,11 @@ static inline int cyd_height(void) { return cyd_landscape() ? CYD_W : CYD_H; }
 #define CYD_PIN_LED   27
 #define CYD_PIN_BOOT  28
 #define CYD_LCD_X_GAP 0
+#define CYD_LCD_Y_GAP 0
 #define CYD_LCD_INVERT 0
+#endif
+#ifndef CYD_TOUCH_I2C
+#define CYD_TOUCH_I2C 0
 #endif
 
 /* Onboard RGB indicator, Geiger style: short flashes at random intervals averaging

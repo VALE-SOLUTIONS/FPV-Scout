@@ -44,6 +44,11 @@
 /* Waveshare ESP32-C5-LCD-1.47: 6/7/23/24/26 LCD, 10 backlight, 8 WS2812.  TF CS 4 / MISO 5 as on the CYD;
  * 2 and 12 (UART0 RX; the burst UART bridge is off on this board) were not in the loopback measurement above. */
 static int8_t pc_pins[8] = {0, 1, 2, 3, 4, 5, 9, 12};
+#elif CONFIG_ESPSOUP_CYD_UI && CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* Waveshare ESP32-C5-Touch-LCD-1.69: 7/23/24/26/27 LCD, 8/9 I2C, 5 touch INT, 2 is the ES8311's ASDOUT.
+ * 0/1/3/10 are codec inputs (MCLK/BCLK/LRCK/DSDIN, codec never configured), 6 the RTC's open-drain INT
+ * (alarm off), 4/11/12 bare pads. 6/11/12 were not in the loopback measurement above. */
+static int8_t pc_pins[8] = {0, 1, 3, 4, 6, 10, 11, 12};
 #elif CONFIG_ESPSOUP_CYD_UI
 /* RockBase NM-CYD-C5: 7 (SPI MOSI) and 23 (LCD CS) belong to the display.  Use pads the UI never drives
  * through a peripheral: 0, 3, header 4/5/8/9 (GPS / I2C connectors - leave nothing driving them during a

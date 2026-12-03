@@ -1602,8 +1602,10 @@ static void scout_draw_settings(void) {
     cyd_label(16+(half_w-cyd_label_width(mode,CYD_FONT_SMALL))/2,SCOUT_WALLPAPER_Y+16,
               mode,white,button,CYD_FONT_SMALL);
     scout_center(right_x,SCOUT_WALLPAPER_Y+7,half_w,"Next image",white,button);
-    scout_round(16,SCOUT_CALIBRATE_Y,utility_w,SCOUT_SETTING_H,9,button);
-    scout_center(16,SCOUT_CALIBRATE_Y+9,utility_w,"Calibrate touch",white,button);
+    if (!CYD_TOUCH_I2C) {   /* capacitive panels are factory calibrated */
+        scout_round(16,SCOUT_CALIBRATE_Y,utility_w,SCOUT_SETTING_H,9,button);
+        scout_center(16,SCOUT_CALIBRATE_Y+9,utility_w,"Calibrate touch",white,button);
+    }
     /* The former Test LED button, split: LED on/off and Sound on/off (switching on tests it). */
     const int toggle_w = (utility_w - 6) / 2;
     scout_round(test_x,test_y,toggle_w,SCOUT_SETTING_H,9,button);

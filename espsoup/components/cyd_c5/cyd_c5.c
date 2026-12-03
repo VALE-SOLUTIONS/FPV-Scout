@@ -13,6 +13,9 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "cyd_font.h"
+#if CYD_TOUCH_I2C
+#include "driver/i2c_master.h"
+#endif
 
 #ifndef CONFIG_CYD_C5_TOUCH
 #define CONFIG_CYD_C5_TOUCH 0            /* Kconfig leaves a disabled bool undefined */
@@ -72,7 +75,39 @@ static esp_err_t bus_open(void) {
     return ESP_OK;
 }
 
-#if CYD_PIN_TP_IRQ >= 0
+#if CYD_TOUCH_I2C
+/* CST816S: its INT only pulses, so "down" is the finger count read over I2C. */
+static i2c_master_dev_handle_t cst_dev;
+static bool cst_read(int *x, int *y) {
+    uint8_t reg = 0x02, d[5];
+    if (!cst_dev || i2c_master_transmit_receive(cst_dev, &reg, 1, d, sizeof(d), 20) != ESP_OK) return false;
+    *x = ((d[1] & 0x0F) << 8) | d[2];
+    *y = ((d[3] & 0x0F) << 8) | d[4];
+    return (d[0] & 0x0F) != 0;
+}
+static void touch_i2c_init(void) {
+    i2c_master_bus_config_t bus = { .i2c_port = -1, .sda_io_num = CYD_PIN_I2C_SDA, .scl_io_num = CYD_PIN_I2C_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7, .flags.enable_internal_pullup = true };
+    i2c_master_bus_handle_t h;
+    if (i2c_new_master_bus(&bus, &h) != ESP_OK) { printf("SCOUT touch I2C bus failed\n"); return; }
+    i2c_master_dev_handle_t exio;
+    i2c_device_config_t cfg = { .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x20, .scl_speed_hz = 400000 };
+    if (i2c_master_bus_add_device(h, &cfg, &exio) == ESP_OK) {
+        /* TCA9554: P0 speaker amp off, P1 touch reset; pulse the reset low, then release. */
+        const uint8_t low[2] = {0x01, 0x00}, high[2] = {0x01, 0x02}, dir[2] = {0x03, 0xFC};
+        i2c_master_transmit(exio, low, 2, 20);
+        i2c_master_transmit(exio, dir, 2, 20);
+        vTaskDelay(pdMS_TO_TICKS(20));
+        i2c_master_transmit(exio, high, 2, 20);
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    cfg.device_address = 0x15;
+    if (i2c_master_bus_add_device(h, &cfg, &cst_dev) != ESP_OK) { cst_dev = NULL; return; }
+    const uint8_t no_sleep[2] = {0xFE, 0x01};   /* DisAutoSleep: an asleep CST816S NACKs every read */
+    if (i2c_master_transmit(cst_dev, no_sleep, 2, 20) != ESP_OK) printf("SCOUT touch controller not answering\n");
+}
+bool cyd_touch_down(void) { int x, y; return cst_read(&x, &y); }
+#elif CYD_PIN_TP_IRQ >= 0
 bool cyd_touch_down(void) { return gpio_get_level(CYD_PIN_TP_IRQ) == 0; }
 #else
 bool cyd_touch_down(void) { return false; }   /* board without a touch panel */
@@ -89,7 +124,9 @@ static void ctl_pins(void) {
 #if CYD_PIN_TP_CS >= 0
     plain_out(CYD_PIN_TP_CS, 1);
 #endif
+#if CYD_PIN_SD_CS >= 0
     plain_out(CYD_PIN_SD_CS, 1);
+#endif
     gpio_set_direction(CYD_PIN_BL, GPIO_MODE_OUTPUT);
 }
 
@@ -147,7 +184,8 @@ void cyd_set_landscape(bool landscape) { cyd_set_orientation(landscape, display_
 static void lcd_window(int x, int y, int w, int h) {
     /* A narrower panel sits CYD_LCD_X_GAP columns into the controller's RAM;
      * in landscape (MV) that axis becomes the row address. */
-    if (display_landscape) y += CYD_LCD_X_GAP; else x += CYD_LCD_X_GAP;
+    if (display_landscape) { x += CYD_LCD_Y_GAP; y += CYD_LCD_X_GAP; }
+    else { x += CYD_LCD_X_GAP; y += CYD_LCD_Y_GAP; }
     uint8_t ca[4] = { x >> 8, x & 255, (x + w - 1) >> 8, (x + w - 1) & 255 };
     uint8_t ra[4] = { y >> 8, y & 255, (y + h - 1) >> 8, (y + h - 1) & 255 };
     lcd_cmd(0x2A, ca, 4);
@@ -323,6 +361,21 @@ static void touch_display_point(int *x, int *y) {
 
 bool cyd_touch(int *x, int *y) {
     int rx, ry;
+#if CYD_TOUCH_I2C
+    /* Panel-native portrait coordinates, mapped through the same MADCTL turn as the picture. */
+    if (!cst_read(&rx, &ry)) return false;
+    rx = rx < 0 ? 0 : rx >= CYD_W ? CYD_W - 1 : rx;
+    ry = ry < 0 ? 0 : ry >= CYD_H ? CYD_H - 1 : ry;
+    if (!display_landscape) {
+        *x = display_flipped ? CYD_W - 1 - rx : rx;
+        *y = display_flipped ? CYD_H - 1 - ry : ry;
+    } else if (!display_flipped) {   /* MADCTL A0: MV + MY */
+        *x = CYD_H - 1 - ry; *y = rx;
+    } else {                         /* MADCTL 60: MV + MX */
+        *x = ry; *y = CYD_W - 1 - rx;
+    }
+    return true;
+#endif
     if (!tp_raw(&rx, &ry)) return false;
     const int width = cyd_width(), height = cyd_height();
     int a = cal.swap ? ry : rx, b = cal.swap ? rx : ry;
@@ -415,6 +468,9 @@ esp_err_t cyd_init_with_bus_hook(void (*setup)(void)) {
     gpio_set_level(CYD_PIN_BL, 0);
     esp_err_t e = bus_open();
     if (e != ESP_OK) return e;
+#if CYD_TOUCH_I2C
+    if (!cst_dev) touch_i2c_init();
+#endif
     if (setup) setup();
 #if CYD_PIN_LCD_RST >= 0
     plain_out(CYD_PIN_LCD_RST, 0);           /* hardware reset, then SWRESET as on the CYD */

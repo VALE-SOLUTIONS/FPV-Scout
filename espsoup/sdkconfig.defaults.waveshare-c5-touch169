@@ -1,0 +1,5 @@
+# Waveshare ESP32-C5-Touch-LCD-1.69 (ESP32-C5HR8: 8 MB PSRAM, 16 MB flash, 240x280 ST7789V2, CST816S touch).
+# Layer after sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.cyd-c5 (which sets PSRAM and 16 MB).
+CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169=y
+# GPIO11/12 are radio capture pads on this board, so the burst UART0 bridge (11/12) is off.
+# CONFIG_ESP_SDR_UART_ENABLED is not set

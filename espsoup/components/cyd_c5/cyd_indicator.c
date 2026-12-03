@@ -72,6 +72,9 @@ static void tick(void *unused) {
 
 esp_err_t cyd_indicator_init(void) {
     if (timer) return ESP_OK;
+#if CYD_PIN_LED < 0
+    return ESP_ERR_NOT_SUPPORTED;   /* no addressable LED (Waveshare 1.69) */
+#endif
     /* Moderate brightness: off, yellow (analog), orange (digital), green (control), blue (Remote ID). */
     static const uint32_t grb[CYD_SIGNAL_REMOTE_ID + 1] = {0, 0x182000, 0x082000, 0x200000, 0x000028};
     if (!frames && !(frames = malloc(sizeof(grb) / sizeof(grb[0]) * sizeof(*frames)))) return ESP_ERR_NO_MEM;
