@@ -1,4 +1,4 @@
-# FPV Scout guide
+# SignalScout guide
 
 ## Signal Log
 
@@ -198,7 +198,7 @@ In Settings, tap **Next image** under **Wallpaper** to cycle through files
 alphabetically. The selected filename appears at the bottom of Settings,
 and the selection is saved across reboots.
 
-FPV Scout also checks the card at startup. If the folder has no choices,
+SignalScout also checks the card at startup. If the folder has no choices,
 the original `wallpaper.png` and `wallpaper.gif` files in the card root
 still work, with PNG taking priority.
 
@@ -237,7 +237,7 @@ sleep calls to the scan loop. Real RF correlation remains unverified without a V
 
 ## Installation and recovery
 
-For a browser install, download the [offline flasher](https://github.com/VALE-SOLUTIONS/FPV-Scout/releases/latest/download/FPV-Scout-Offline-Flasher.html) and open it in desktop Chrome or Edge. Connect the native USB-C port and select **Connect board** to enter download mode automatically. The page offers a verified stock backup before installation. See the [flasher guide](../tools/offline-flasher) for manual connection and rebuild instructions.
+For a browser install, download the [offline flasher](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest/download/SignalScout-Offline-Flasher.html) and open it in desktop Chrome or Edge. Connect the native USB-C port and select **Connect board** to enter download mode automatically. The page offers a verified stock backup before installation. See the [flasher guide](../tools/offline-flasher) for manual connection and rebuild instructions.
 
 Use the **native ESP32 USB-C connector** and close serial monitors or flashers that could hold the port open. Find the current port with:
 
@@ -254,12 +254,12 @@ Run from the repository root, replacing `COMx` with the actual port:
 ```powershell
 python -m esptool --chip esp32c5 -p COMx --before no-reset --after no-reset read-flash 0 0x1000000 current-full-16MiB.bin
 python -m esptool --chip esp32c5 -p COMx --before no-reset --after no-reset verify-flash 0 current-full-16MiB.bin
-python -m esptool --chip esp32c5 -p COMx --before no-reset --after watchdog-reset write-flash --flash-mode dio --flash-size 16MB --flash-freq 80m 0x2000 firmware/bootloader/bootloader.bin 0x8000 firmware/partition_table/partition-table.bin 0x20000 firmware/fpv_scout.bin
+python -m esptool --chip esp32c5 -p COMx --before no-reset --after watchdog-reset write-flash --flash-mode dio --flash-size 16MB --flash-freq 80m 0x2000 firmware/bootloader/bootloader.bin 0x8000 firmware/partition_table/partition-table.bin 0x20000 firmware/signal_scout.bin
 ```
 
 Flash **all three images** to migrate from the old dual-app layout. An app-only write does not replace the old partition table or boot selection. The new table has one factory app and preserves NVS at its previous address. Do not run a whole-flash erase if you want to retain touch calibration. C5VRX bytes outside the new partition map are left unused; C5VRX is no longer selectable through the scanner or its bootloader.
 
-A watchdog reset can make Windows report that the USB device disappeared after writing. Check that **each** image reached `Hash of data verified`, allow USB to reconnect, and confirm the FPV SCOUT screen. If necessary, tap RESET with BOOT released. A disconnect message alone is not proof that the app booted.
+A watchdog reset can make Windows report that the USB device disappeared after writing. Check that **each** image reached `Hash of data verified`, allow USB to reconnect, and confirm the SignalScout screen. If necessary, tap RESET with BOOT released. A disconnect message alone is not proof that the app booted.
 
 If touch calibration is missing, tap and hold each of the three displayed crosses briefly, releasing between targets. Hold BOOT during normal power-on to recalibrate.
 
@@ -275,7 +275,7 @@ python -m esptool --chip esp32c5 -p COMx --before no-reset --after watchdog-rese
 |---|---|---|
 | NVS (touch calibration and settings) | `0x9000` | `0x6000` |
 | PHY initialization | `0x11000` | `0x1000` |
-| FPV Scout factory app | `0x20000` | `0x200000` |
+| SignalScout factory app | `0x20000` | `0x200000` |
 
 There is no OTA selection partition or C5VRX app slot in the new table. The bootloader is at `0x2000`, and the partition table is at `0x8000`.
 
@@ -287,7 +287,7 @@ Use **ESP-IDF 6.0.2**. From `espsoup/` after activating the SDK:
 idf.py -B build-scout -DIDF_TARGET=esp32c5 -DSDKCONFIG=build-scout/sdkconfig "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.cyd-c5" build
 ```
 
-The output files are `build-scout/bootloader/bootloader.bin`, `build-scout/partition_table/partition-table.bin` and `build-scout/fpv_scout.bin`. Generated `flasher_args.json` records their offsets. The repository's prebuilt configuration is [firmware/sdkconfig.scout](../firmware/sdkconfig.scout).
+The output files are `build-scout/bootloader/bootloader.bin`, `build-scout/partition_table/partition-table.bin` and `build-scout/signal_scout.bin`. Generated `flasher_args.json` records their offsets. The repository's prebuilt configuration is [firmware/sdkconfig.scout](../firmware/sdkconfig.scout).
 
 With a host C compiler, from `espsoup/`:
 

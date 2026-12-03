@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * FPV Scout: standalone analog FPV scanner on the NM-CYD-C5.
+ * SignalScout: standalone analog FPV scanner on the NM-CYD-C5.
  * Reuses ESPsoup's receive-only RF engine and RockBase display driver.
  */
 #pragma once
@@ -1739,7 +1739,7 @@ static void cyd_ui_init(void) {
     if (cyd_init_with_bus_hook(cyd_wallpaper_init) != ESP_OK) return;
     esp_err_t led_error=cyd_indicator_init();
     if(led_error!=ESP_OK)printf("SCOUT LED init failed: %d\n",(int)led_error);
-    const char *title = "FPV Scout", *subtitle = "RF receiver";
+    const char *title = "SignalScout", *subtitle = "RF receiver";
     cyd_label((cyd_width()-cyd_label_width(title,CYD_FONT_TITLE))/2,cyd_height()/2-57,
               title,CYD_RGB(238,243,250),CYD_BLACK,CYD_FONT_TITLE);
     cyd_label((cyd_width()-cyd_label_width(subtitle,CYD_FONT_SMALL))/2,cyd_height()/2-24,

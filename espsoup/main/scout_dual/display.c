@@ -123,7 +123,7 @@ static void board_init(void) {
     pixels=heap_caps_malloc(WIDTH*HEIGHT*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     transfer=heap_caps_malloc(WIDTH*ROWS*2,MALLOC_CAP_DMA|MALLOC_CAP_INTERNAL);
     ESP_ERROR_CHECK(pixels && transfer?ESP_OK:ESP_ERR_NO_MEM);clear_plot();
-    rectangle(0,0,WIDTH,HEIGHT,BG);label(20,100,"FPV SCOUT",INK,2);label(20,132,"Starting local receiver...",TEAL,0);
+    rectangle(0,0,WIDTH,HEIGHT,BG);label(20,100,"SignalScout",INK,2);label(20,132,"Starting local receiver...",TEAL,0);
     flush();gpio_set_level(15,1);
     output(13,0);vTaskDelay(pdMS_TO_TICKS(10));gpio_set_level(13,1);vTaskDelay(pdMS_TO_TICKS(80));
     i2c_master_bus_config_t config={.i2c_port=I2C_NUM_0,.sda_io_num=11,.scl_io_num=10,
