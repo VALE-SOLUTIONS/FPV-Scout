@@ -1,24 +1,9 @@
 cmake_minimum_required(VERSION 3.16)
 
-# S2 uses the ROM USB-OTG CDC driver; keep its pinned compatibility fix
-# scoped to this target so other chips retain their SDK components.
-if(IDF_TARGET STREQUAL "esp32s2")
-    list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/platform/esp32s2/esp_usb_cdc_rom_console")
-endif()
-
-option(ESP_SDR_STREAMING "Build the S31 Ethernet/high-speed USB receiver" OFF)
 option(SCOUT_DUAL "Build the headless C5 Mini scanner (with sdkconfig.defaults.scout-headless)" OFF)
-if(ESP_SDR_STREAMING)
-    if(NOT IDF_TARGET STREQUAL "esp32s31")
-        message(FATAL_ERROR "ESP_SDR_STREAMING requires ESP32-S31")
-    endif()
-    list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/main/targets/esp32s31/streaming")
-else()
-    set(ENV{IDF_COMPONENT_MANAGER} "0")
-endif()
+set(ENV{IDF_COMPONENT_MANAGER} "0")   # every component is in-tree (esp-dsp is a pinned submodule)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 idf_build_set_property(MINIMAL_BUILD ON)
-idf_build_set_property(ESP_SDR_STREAMING "${ESP_SDR_STREAMING}")
 idf_build_set_property(SCOUT_DUAL "${SCOUT_DUAL}")
 set(scout_version_header "${CMAKE_CURRENT_SOURCE_DIR}/main/families/c5_c6_c61/scout_version.h")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${scout_version_header}")
@@ -26,11 +11,11 @@ file(STRINGS "${scout_version_header}" scout_version_line
     REGEX "^#define SCOUT_BUILD_VERSION \"[0-9.]+\"$")
 string(REGEX MATCH "[0-9.]+" PROJECT_VER "${scout_version_line}")
 if(SCOUT_DUAL)
-    string(APPEND PROJECT_VER "-s3c5-dev")
+    string(APPEND PROJECT_VER "-headless")
 endif()
 project(fpv_scout)
 
-if(IDF_TARGET STREQUAL "esp32c5" AND CONFIG_ESPSOUP_CYD_UI)
+if(CONFIG_ESPSOUP_CYD_UI)
     # ESP-IDF's FatFs config disables exFAT. Use the same SDK config with that
     # flag enabled for the CYD, leaving the installed toolchain untouched.
     idf_component_get_property(fatfs_dir fatfs COMPONENT_DIR)

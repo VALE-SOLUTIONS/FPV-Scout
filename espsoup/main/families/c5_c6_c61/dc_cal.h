@@ -4,7 +4,7 @@
  *
  * Hardware DC correction of the baseband DC DACs for the ESP32-C5 (ESPsoup).
  *
- * Source: port of receiver_dc_calibrate() from main/targets/esp32s31/streaming/dc.c
+ * Source: port of receiver_dc_calibrate() from upstream ESP-SDR's S31 streaming dc.c
  * of this repository (ESPARGOS ESP-SDR, GPL-3.0-or-later): measure the DC, measure
  * the 2x2 response of the two DC DACs (+-16 codes each), Newton steps with step
  * halving, latch the best measured codes; nothing is stored permanently.

@@ -6,15 +6,9 @@
 #include "esp_adc/adc_oneshot.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
-#if CONFIG_IDF_TARGET_ESP32C5
 #define BAT_CHANNEL ADC_CHANNEL_3
 #define BAT_ATTEN ADC_ATTEN_DB_12   /* up to 2.1 V at the divider */
 #define BAT_SCALE 2
-#else
-#define BAT_CHANNEL ADC_CHANNEL_0
-#define BAT_ATTEN ADC_ATTEN_DB_6
-#define BAT_SCALE 3
-#endif
 scout_battery_t scout_battery;
 static adc_oneshot_unit_handle_t adc;
 static adc_cali_handle_t calibration;

@@ -17,8 +17,8 @@ Ported and inspired parts
 -------------------------
 
 * main/families/c5_c6_c61/dc_cal.h is a port of receiver_dc_calibrate() from
-  main/targets/esp32s31/streaming/dc.c of ESP-SDR (ESPARGOS,
-  GPL-3.0-or-later) to the ESP32-C5.
+  the ESP32-S31 streaming dc.c of ESP-SDR (ESPARGOS, GPL-3.0-or-later) to the
+  ESP32-C5.
 
 * The gap-free PARLIO capture path (main/families/c5_c6_c61/parlio_cap.h:
   routing the modem diagnostic signals to pads via the GPIO matrix and reading
@@ -36,11 +36,8 @@ Third-party components
 ----------------------
 
 Third-party components keep their own licenses and copyright notices, in
-particular the Apache-2.0 ESP-IDF compatibility code in
-platform/esp32s2/esp_usb_cdc_rom_console/, the ESP-DSP component in
-components/esp-dsp (Apache-2.0, see components/esp-dsp/LICENSE) and the
-FFT kernel derived from ESP-DSP in
-main/targets/esp32s31/burst/s31_fft_rnd.S. Binary builds also contain
+particular the ESP-DSP component in components/esp-dsp (Apache-2.0, see
+components/esp-dsp/LICENSE). Binary builds also contain
 ESP-IDF including Espressif's binary Wi-Fi/PHY libraries (Apache-2.0).
 
 Source code for binaries

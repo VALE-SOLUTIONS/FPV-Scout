@@ -235,9 +235,7 @@ static const char *spec_compute(unsigned div, unsigned nfft, unsigned navg, int1
 
 /* SPEC and SWEEP regenerate these bins after capture. On C5 the reserved
  * spectrum region is above both the finite dump and its FFT workspace. */
-#if CONFIG_IDF_TARGET_ESP32C5
 __attribute__((section(".c5_spectrum"), aligned(16)))
-#endif
 static int16_t spec_bins[1024];
 
 /* ------------------------------------------------------------ commands */

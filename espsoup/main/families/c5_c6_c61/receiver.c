@@ -1,4 +1,4 @@
-/* Shared ESP32-C5/C6/C61 burst receiver. Chip differences: target-selected chip.h. */
+/* ESP32-C5 burst receiver (chip details: targets/esp32c5/chip.h). */
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -19,15 +19,9 @@
 #include "riscv/rv_utils.h"
 #include "hal/usb_serial_jtag_ll.h"
 
-#ifndef CONFIG_IDF_TARGET_ESP32C6
-#define CONFIG_IDF_TARGET_ESP32C6 0
-#endif
 #include "chip.h"
 #include "burst_serial.h"
 #include "spectrum.h"
-#if CONFIG_IDF_TARGET_ESP32C61 || CONFIG_IDF_TARGET_ESP32C6
-#include "ring_capture.h"
-#endif
 #include "rx_tuning.h"
 extern void phy_stop_tx_tone(unsigned);
 extern void phy_pbus_workmode(void);
@@ -38,18 +32,10 @@ extern void phy_chip_set_chan(unsigned,unsigned);
 extern void phy_rx_filter_mode(unsigned);
 static unsigned frequency_mhz=2412;
 static bool rx_ready;
-#if CONFIG_IDF_TARGET_ESP32C5
 static unsigned rx_channel_mode;
-#endif
-#if !CONFIG_IDF_TARGET_ESP32C6
 static int rx_filter=-1; /* -1 restores the PHY-calibrated automatic mode. */
-#endif
 static int rx_analog_filter=-1;
-#if CONFIG_IDF_TARGET_ESP32C61 || CONFIG_IDF_TARGET_ESP32C6
-#define RX_FILTER_REG 4u
-#else
 #define RX_FILTER_REG 6u
-#endif
 extern unsigned phy_chip_i2c_readReg(unsigned,unsigned,unsigned);
 extern void phy_i2c_writeReg(unsigned,unsigned,unsigned,unsigned);
 /* RX-only analog capacitance. Preserve PHY calibration between snapshots,
@@ -71,34 +57,18 @@ int cmd_parse(char *cmd,char *name,int *argc,char **argv) {
 #define send_bytes burst_serial_send
 static void reply(const char *s) { (void)send_bytes(s,strlen(s)); }
 #include "burst_gain.h"
-#if CONFIG_IDF_TARGET_ESP32C5
 #include "c5_opt_caps.h"   /* ESPsoup extensions: CAPS tokens, LIMITS? keys */
-#endif
 #include "burst_limits.h"
 
 static void prepare_rx(void) {
     if(rx_ready)return;
-#if CONFIG_IDF_TARGET_ESP32C61
-    burst_gain_mirror(-1);
-    if(gain_defaults_saved) {
-        REG_WRITE(0x600a7094u,gain_init_saved);
-        REG_WRITE(0x600a713cu,gain_threshold_saved);
-        gain_defaults_saved=false;
-    }
-#endif
-#if CONFIG_IDF_TARGET_ESP32C5
     phy_chip_set_chan(frequency_mhz,rx_channel_mode);
-#else
-    phy_chip_set_chan(frequency_mhz,0);
-#endif
     phy_stop_tx_tone(1);
     phy_pbus_workmode();
     phy_pbus_xpd_tx_off();
     phy_pbus_xpd_rx_on(1);
     phy_set_rxclk_en(1);
-#if !CONFIG_IDF_TARGET_ESP32C6
     if(rx_filter>=0)phy_rx_filter_mode((unsigned)rx_filter);
-#endif
     gain_apply();
     rx_ready=true;
 }
@@ -128,7 +98,7 @@ static void pack_iq8(unsigned n) {
 static size_t wire_size(unsigned n,unsigned format) {
     return format==16?n*2:format==20?packed_size(n):n*4;
 }
-#if defined(SAMPLE_RATE_PROBE) && CONFIG_IDF_TARGET_ESP32C5
+#ifdef SAMPLE_RATE_PROBE
 /* Volatile, bounded dump-clock/source investigation; excluded from releases. */
 static unsigned probe_source,probe_clock,probe_adc=4;
 extern void phy_adc_rate_set(unsigned);
@@ -143,7 +113,7 @@ static bool acquire_iq(unsigned n,unsigned divider,unsigned *capture_us) {
     for(unsigned j=0;j<4;j++)IQ_BUFFER[n+j]=0x5a5aa5a5u^j;
     unsigned analog_saved[2];rx_analog_apply(analog_saved);
     uint32_t owner=REG_READ(SRAM_OWNER_REG);
-#if defined(SAMPLE_RATE_PROBE) && CONFIG_IDF_TARGET_ESP32C5
+#ifdef SAMPLE_RATE_PROBE
     unsigned adc_saved=phy_chip_i2c_readReg(0x66,0,4);
     uint32_t adc_digital_saved=REG_READ(0x600a0448);
     if(probe_adc<2)phy_adc_rate_set(probe_adc);
@@ -153,7 +123,7 @@ static bool acquire_iq(unsigned n,unsigned divider,unsigned *capture_us) {
     /* Vendor selector 0 maps to raw source 15 and pulses the software trigger.
      * In particular, do NOT set CTRL bit 17 as in the C61 continuous backend:
      * on this C5 it produced only a short, incomplete snapshot. */
-#if defined(SAMPLE_RATE_PROBE) && CONFIG_IDF_TARGET_ESP32C5
+#ifdef SAMPLE_RATE_PROBE
     if(probe_capture && probe_source>0) {
         /* Seed stock packing/clock setup, then bounded raw-source capture. */
         adctrig(255,0,0,probe_clock*2u,0,0,0,0,0);
@@ -172,7 +142,7 @@ static bool acquire_iq(unsigned n,unsigned divider,unsigned *capture_us) {
     done=stock_capture(n,divider);
 #endif
     uint32_t elapsed=(uint32_t)(esp_timer_get_time()-start);
-#if defined(SAMPLE_RATE_PROBE) && CONFIG_IDF_TARGET_ESP32C5
+#ifdef SAMPLE_RATE_PROBE
     if(probe_adc<2){phy_i2c_writeReg(0x66,0,4,adc_saved);REG_WRITE(0x600a0448,adc_digital_saved);}
 #endif
     REG_WRITE(SRAM_OWNER_REG,owner);
@@ -188,7 +158,6 @@ static bool acquire_iq(unsigned n,unsigned divider,unsigned *capture_us) {
     return true;
 }
 
-#if CONFIG_IDF_TARGET_ESP32C5
 #include "c5_opt.h"        /* ESPsoup extensions (register-level engine, DSP, continuous capture) */
 #if defined(C5_GAP_PROBE)
 #include "c5_gap_probe.h"
@@ -196,13 +165,10 @@ static bool acquire_iq(unsigned n,unsigned divider,unsigned *capture_us) {
 #if CONFIG_ESPSOUP_CYD_UI
 #include "cyd_ui.h"        /* RockBase NM-CYD-C5 standalone screen + touch UI */
 #endif
-#endif
 
 static bool spectrum_acquire(unsigned n, unsigned rate, const uint32_t **data, unsigned *elapsed) {
-#if CONFIG_IDF_TARGET_ESP32C5
     /* Same samples without the ~1.7 ms vendor stall per snapshot (ENGINE STOCK restores it). */
     if (!opt_stock_engine) return opt_acquire(n, rate, data, elapsed);
-#endif
     bool ok = acquire_iq(n, rate, elapsed);
     *data = IQ_BUFFER;
     return ok;
@@ -211,11 +177,9 @@ static bool spectrum_acquire(unsigned n, unsigned rate, const uint32_t **data, u
 #include "ring_probe.h"
 
 static bool capture(unsigned n,unsigned divider,unsigned format) {
-#if CONFIG_IDF_TARGET_ESP32C5
     /* ESPsoup: register-level engine (no ~1.7 ms vendor overhead, up to
      * CAP_MAX_WORDS samples). ENGINE STOCK restores the vendor adctrig path. */
     if (!opt_stock_engine || n > IQ_WORDS) return opt_capture(n, divider, format, false);
-#endif
     unsigned elapsed;
     if (!acquire_iq(n, divider, &elapsed)) return false;
     size_t bytes=wire_size(n,format);
@@ -226,33 +190,6 @@ static bool capture(unsigned n,unsigned divider,unsigned format) {
     return send_bytes(h,strlen(h)) && send_bytes(IQ_BUFFER,bytes);
 }
 
-#if CONFIG_IDF_TARGET_ESP32C61 || CONFIG_IDF_TARGET_ESP32C6
-static bool ring_test(const char *line) {
-    unsigned ms,rate,stride=1,upf=1,det=0,n=256,stats=0; char extra;
-    int fields=sscanf(line,"SPEC %u %u %u %u %u %u %u %c",&ms,&stride,&upf,&det,&rate,&n,&stats,&extra);
-    bool spec=fields==6 || fields==7;
-    if(spec && (n!=256 || burst_serial_port()==BURST_SERIAL_UART))return false;
-#ifdef RING_PROBE
-    if(!spec)spec=sscanf(line,"RINGSPEC %u %u %u %u %u %u %c",&ms,&stride,&upf,&det,&rate,&n,&extra)==6;
-    if(!spec && sscanf(line,"RINGTEST %u %u %c",&ms,&rate,&extra)!=2)return false;
-#else
-    if(!spec)return false;
-#endif
-    if(ms>86400000u || rate>5 || !stride || !upf || det>1 || stats>1 || stride>64 || upf>1000 || n!=256
-#if CONFIG_IDF_TARGET_ESP32C6
-        || rate!=0
-#endif
-    ){reply("ERR spec_args\n");return true;}
-    if(spec){ring_capture_init();char h[80];snprintf(h,sizeof(h),"SPEC %u %u %u %u\n",n,ring_capture_rate_hz(rate),RING_THRESHOLD,frequency_mhz);reply(h);}
-    prepare_rx();
-    unsigned saved[2];rx_analog_apply(saved);
-    ring_config_t cfg={.mode=spec?RING_MODE_SPEC:RING_MODE_STATS,.rate=rate,.duration_ms=ms,.nfft=n,.stride=stride,.units_per_frame=upf,.max_hold=det==1,.stats=stats!=0};
-    ring_result_t r;ring_capture_run(&cfg,&r);rx_analog_restore(saved);
-    char h[200];snprintf(h,sizeof(h),"%s %u %u %u %llu %llu %u %u %u %u %u %u %u\n",spec?"SPECEND":"RINGTEST",(unsigned)r.status,(unsigned)r.detail,
-        (unsigned)r.units,(unsigned long long)r.pairs,(unsigned long long)r.elapsed_us,(unsigned)r.late_max,(unsigned)r.work_max,(unsigned)r.frames,(unsigned)r.drops,(unsigned)r.abandoned,(unsigned)r.ffts,r.stopped_by_host);
-    reply(h);return true;
-}
-#endif
 
 static void handle_command(char *line);
 
@@ -271,9 +208,7 @@ void app_main(void) {
     ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&usb));
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     wifi_init_config_t cfg=WIFI_INIT_CONFIG_DEFAULT();
-#if CONFIG_IDF_TARGET_ESP32C61 || CONFIG_IDF_TARGET_ESP32C6 || CONFIG_IDF_TARGET_ESP32C5
     cfg.static_rx_buf_num=4;
-#endif
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_NULL));
@@ -316,16 +251,11 @@ static void handle_command(char *line) {
 #ifdef RING_PROBE
     if(ring_probe_command(line)) return;
 #endif
-#if CONFIG_IDF_TARGET_ESP32C61 || CONFIG_IDF_TARGET_ESP32C6
-    if(ring_test(line))return;
-#endif
-#if CONFIG_IDF_TARGET_ESP32C5
     /* ESPsoup extensions first: the three-argument SPEC lives there, the
      * six/seven-argument SPEC below is the shared spectrum protocol. */
     if(opt_command(line))return;
 #if defined(C5_GAP_PROBE)
     if(gap_probe_command(line))return;
-#endif
 #endif
     if (spectrum_command(line, frequency_mhz, spectrum_acquire)) return;
     if(!strcmp(line,"RELEASE")){reply("OK\n");return;}
@@ -345,20 +275,20 @@ static void handle_command(char *line) {
         if(sscanf(line,"SYNC %" SCNu64 " %c",&nonce,&extra)==1) {
             char answer[48];snprintf(answer,sizeof(answer),"SYNC %" PRIu64 "\n",nonce);reply(answer);
         }
-#if defined(C5_TUNE_PROBE) && CONFIG_IDF_TARGET_ESP32C5
+#ifdef C5_TUNE_PROBE
         else if(sscanf(line,"FREQEX %u %c",&n,&extra)==1 && n>=100 && n<=7500) {
             frequency_mhz=n;rx_ready=false;prepare_rx();reply("OK\n");
         }
 #endif
         else if(sscanf(line,"RXRUN %u %u %u %u %c",&n,&rate,&repeats,&crc,&extra)==4 &&
-                n>=256 && n<=CAP_MAX_WORDS && rate<=(CONFIG_IDF_TARGET_ESP32C6?0:5) && repeats>0 && repeats<=1000 && (crc==16 || crc==20)) {
+                n>=256 && n<=CAP_MAX_WORDS && rate<=5 && repeats>0 && repeats<=1000 && (crc==16 || crc==20)) {
             /* Format 16 = IQ8, 20 = IQ10 packed. Each frame
              * is a separate capture, with RF gaps during USB transfer. */
             bool ok=true;
             for(unsigned j=0;j<repeats && ok;j++){ok=capture(n,rate,crc);vTaskDelay(1);}
             if(ok)reply("END\n");
         }
-#if defined(SAMPLE_RATE_PROBE) && CONFIG_IDF_TARGET_ESP32C5
+#ifdef SAMPLE_RATE_PROBE
         else if(sscanf(line,"RXPROBE %u %u %c",&n,&rate,&extra)==2 && n<17 && rate<8) {
             probe_source=n;probe_clock=rate;probe_capture=true;capture(16380,0,20);probe_capture=false;
         }
@@ -367,38 +297,29 @@ static void handle_command(char *line) {
         else if(!strcmp(line,"CAPS")) {
             reply("CAPS SPEC SPECN SPECCAPS SPECSTAT DCT UARTBAUD RXLIMITS GAIN HWAGC IQ8 SERIALLEASE"
                   " TUNEEXT"
-#if !CONFIG_IDF_TARGET_ESP32C6
                   " LPF LPF12"
-#endif
                   " ALPF"
-#if CONFIG_IDF_TARGET_ESP32C5
                   C5_OPT_CAPS
-#endif
 #if CONFIG_ESP_SDR_UART_ENABLED
                   " DUALSERIAL"
 #endif
                   "\n");
         }
         else if(!strcmp(line,"RANGE?")){reply(RX_TUNING_RANGE_REPLY);}
-#if CONFIG_IDF_TARGET_ESP32C5 || CONFIG_IDF_TARGET_ESP32C61 || CONFIG_IDF_TARGET_ESP32C6
         else if(sscanf(line,"BANDWIDTH %u %c",&n,&extra)==1 && (!n || (n>=RX_BANDWIDTH_MIN && n<=RX_BANDWIDTH_MAX))) {
             rx_analog_filter=rx_bandwidth_dcap(n);
-#if CONFIG_IDF_TARGET_ESP32C5
             unsigned mode=rx_bandwidth_phy_mode(n);
             if(mode!=rx_channel_mode) {
                 rx_channel_mode=mode;rx_ready=false;prepare_rx();
             }
-#endif
             reply("OK\n");
         }
-#endif
         else if(!strcmp(line,"ALPF AUTO")){rx_analog_filter=-1;reply("OK\n");}
         else if(sscanf(line,"ALPF %u %c",&n,&extra)==1 && n<=63){rx_analog_filter=(int)n;reply("OK\n");}
         else if(!strcmp(line,"ALPF?")) {
             prepare_rx();char answer[64];snprintf(answer,sizeof(answer),"ALPF %d %u %u\n",rx_analog_filter,
                 phy_chip_i2c_readReg(0x67,1,RX_FILTER_REG),phy_chip_i2c_readReg(0x67,1,RX_FILTER_REG+1));reply(answer);
         }
-#if !CONFIG_IDF_TARGET_ESP32C6
         else if(!strcmp(line,"LPF AUTO")){rx_filter=-1;rx_ready=false;prepare_rx();reply("OK\n");}
         else if(sscanf(line,"LPF %u %c",&n,&extra)==1 && (n==0 || n==4 || n==8 || n==12)) {
             rx_filter=(int)n;rx_ready=false;prepare_rx();reply("OK\n");
@@ -406,25 +327,20 @@ static void handle_command(char *line) {
         else if(!strcmp(line,"LPF?")) {
             char answer[64];snprintf(answer,sizeof(answer),"LPF %d %u\n",rx_filter,(unsigned)((REG_READ(0x600a0430)>>18)&15));reply(answer);
         }
-#endif
         else if(!strcmp(line,"INFO")) {
             char h[64];snprintf(h,sizeof(h),BURST_ID " 6 burst %u\n",IQ_WORDS);reply(h);
         }
-#if CONFIG_IDF_TARGET_ESP32C5
         else if(sscanf(line,"TUNEM %u %c",&n,&extra)==1 && c5_tune_method_valid(n)) {
             c5_tune_method=n;rx_ready=false;prepare_rx();reply("OK\n");
         }
         else if(!strcmp(line,"TUNEM?")) {
             char answer[24];snprintf(answer,sizeof(answer),"TUNEM %u\n",c5_tune_method);reply(answer);
         }
-#endif
         else if(sscanf(line,"FREQ %u %c",&n,&extra)==1 && frequency_valid(n)) {
-#if CONFIG_IDF_TARGET_ESP32C5
             c5_khz_offset=0;
-#endif
             frequency_mhz=n;rx_ready=false;prepare_rx();reply("OK\n");
         } else if(((!strncmp(line,"CAP ",4) && sscanf(line,"CAP %u %u %c",&n,&rate,&extra)==2) ||
                    (!strncmp(line,"CAP20 ",6) && sscanf(line,"CAP20 %u %u %c",&n,&rate,&extra)==2)) &&
-                   n>=256 && n<=CAP_MAX_WORDS && rate<=(CONFIG_IDF_TARGET_ESP32C6?0:5)) capture(n,rate,!strncmp(line,"CAP20 ",6)? (iq8?16:20):0);
+                   n>=256 && n<=CAP_MAX_WORDS && rate<=5) capture(n,rate,!strncmp(line,"CAP20 ",6)? (iq8?16:20):0);
         else reply("ERR command\n");
 }

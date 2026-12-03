@@ -390,7 +390,7 @@ changes the gain inside packets. Use a fixed gain for GFSK and VFM.
 ## Hardware DC calibration
 
 `dc_cal.h` ports `receiver_dc_calibrate()` of the S31 streaming firmware
-(`main/targets/esp32s31/streaming/dc.c`) to the C5: the C5 libphy
+(upstream ESP-SDR, not in this tree) to the C5: the C5 libphy
 `phy_pbus_set_dco` writes the same PBUS fields (block 2/3, bank 1/2). The DC
 is measured from a 20 MS/s snapshot (16380 samples, ADC8 counts), the PBUS is
 put into debug mode with the live values, the 2×2 response of the two DC DACs
@@ -731,7 +731,7 @@ type board, 4 MB flash, native USB):
 
 * Base: [ESPARGOS ESP-SDR](https://github.com/ESPARGOS/esp-sdr) (GPL-3.0-or-later).
 * `dc_cal.h` is a port of `receiver_dc_calibrate()` from this repository's
-  `main/targets/esp32s31/streaming/dc.c` (ESPARGOS, GPL-3.0-or-later).
+  the upstream ESP-SDR S31 streaming `dc.c` (ESPARGOS, GPL-3.0-or-later).
 * The PARLIO path (routing MODEM_DIAG to pads and reading them with PARLIO RX,
   muting the promiscuous filter during runs) and the `TUNEM 5` call sequence
   follow ideas of the **C5VRX** project by konradit (GPL-3.0-only). The code

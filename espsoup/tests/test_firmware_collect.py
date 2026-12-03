@@ -20,19 +20,19 @@ class FirmwareCollect(unittest.TestCase):
 
     def test_ready_to_serve_layout(self):
         combined = collector.collect(self.root / 'output', self.root / 'firmware')
-        self.assertEqual(set(combined['variants']), {'esp32c6'})
-        self.assertTrue((self.root / 'firmware/esp32c6/0-app.bin').exists())
-        self.assertIn('@esp32c6/flash_args', (self.root / 'firmware/esp32c6/flash_command.txt').read_text())
+        self.assertEqual(set(combined['variants']), {'esp32c5'})
+        self.assertTrue((self.root / 'firmware/esp32c5/0-app.bin').exists())
+        self.assertIn('@esp32c5/flash_args', (self.root / 'firmware/esp32c5/flash_command.txt').read_text())
 
     def test_corrupt_input_never_produces_catalog(self):
-        (self.root / 'output/esp32c6/0-app.bin').write_bytes(b'corrupt')
+        (self.root / 'output/esp32c5/0-app.bin').write_bytes(b'corrupt')
         with self.assertRaisesRegex(ValueError, 'integrity'):
             collector.collect(self.root / 'output', self.root / 'firmware')
         self.assertFalse((self.root / 'firmware').exists())
 
     def test_missing_profile_fails_complete_release(self):
         catalog = self.root / 'targets.json'
-        catalog.write_text(json.dumps({'profiles': [{'id':'esp32c6'}, {'id':'esp32c5'}]}))
+        catalog.write_text(json.dumps({'profiles': [{'id':'esp32c5'}, {'id':'esp32c5-cyd'}]}))
         with self.assertRaisesRegex(ValueError, 'complete build catalog'):
             collector.collect(self.root / 'output', self.root / 'firmware', catalog)
 

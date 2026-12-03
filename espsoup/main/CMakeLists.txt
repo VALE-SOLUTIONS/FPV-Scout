@@ -15,94 +15,39 @@ if(scout_dual)
         "-T${CMAKE_CURRENT_LIST_DIR}/scout_dual/${IDF_TARGET}_guard.ld")
     return()
 endif()
-idf_build_get_property(streaming ESP_SDR_STREAMING)
-if(streaming)
-    idf_component_register(REQUIRES streaming)
-    return()
-endif()
-set(esp_sdr_supported_targets esp32 esp32c2 esp32c3 esp32c5 esp32c6 esp32c61 esp32h2 esp32s2 esp32s31)
-if(NOT IDF_TARGET IN_LIST esp_sdr_supported_targets)
-    message(FATAL_ERROR "No ESP-SDR RF backend for ${IDF_TARGET}. Supported targets: ${esp_sdr_supported_targets}")
+# ESP32-C5 only (other chips were dropped on 2026-12-03 until the C5 is mastered; see git history).
+if(NOT IDF_TARGET STREQUAL "esp32c5")
+    message(FATAL_ERROR "This tree builds only for the ESP32-C5 (idf.py set-target esp32c5)")
 endif()
 
 option(SAMPLE_RATE_PROBE "Build volatile hardware sample-rate diagnostics (never package)" OFF)
-
-set(target_dir "targets/${IDF_TARGET}")
-set(target_includes "${target_dir}")
-if(IDF_TARGET STREQUAL "esp32s31")
-    set(target_dir "${target_dir}/burst")
-    list(APPEND target_includes "${target_dir}")
-endif()
-set(receiver "${target_dir}/receiver.c")
-set(sources "common/burst_serial.c" "common/spectrum_stats.c")
-set(dependencies esp_phy esp_wifi nvs_flash esp_timer esp_driver_uart esp-dsp)
 option(RING_PROBE "Build bounded experimental ring diagnostics (never package)" OFF)
-if(IDF_TARGET STREQUAL "esp32c61" OR IDF_TARGET STREQUAL "esp32c6" OR IDF_TARGET STREQUAL "esp32c3")
-    list(APPEND sources "common/ring_capture.c")
-endif()
-if(IDF_TARGET STREQUAL "esp32c2")
-    list(APPEND sources "${target_dir}/heap_guard.c")
-endif()
-set(probes RING_PROBE)
-set(fragments)
-list(APPEND sources "common/spectrum.c")
+option(C5_GAP_PROBE "Build C5 dump-bank gap diagnostics (never package)" OFF)
+option(SCOUT_VIDEO_PROBE "Enable wired video frame readback for bench testing" OFF)
+set(probes RING_PROBE SAMPLE_RATE_PROBE FILTER_REGISTER_PROBE C5_TUNE_PROBE C5_GAP_PROBE SCOUT_VIDEO_PROBE)
 
-if(IDF_TARGET STREQUAL "esp32s2")
-    list(APPEND dependencies esp_usb_cdc_rom_console)
-    list(APPEND probes S2_RF_PROBE)
-elseif(NOT IDF_TARGET STREQUAL "esp32" AND NOT IDF_TARGET STREQUAL "esp32c2")
-    list(APPEND dependencies esp_driver_usb_serial_jtag)
+set(target_dir "targets/esp32c5")
+set(sources "families/c5_c6_c61/receiver.c" "common/burst_serial.c" "common/spectrum_stats.c" "common/spectrum.c"
+            "families/c5_c6_c61/composite/bench_hw.c")
+# ESPsoup extensions: on-chip temperature sensor, PARLIO RX + GPIO for the gap-free capture path, GDMA
+# (async memcpy) for the gap diagnostics; RockBase NM-CYD-C5 touch-screen UI (CONFIG_ESPSOUP_CYD_UI).
+set(dependencies esp_phy esp_wifi nvs_flash esp_timer esp_driver_uart esp-dsp esp_driver_usb_serial_jtag
+                 esp_driver_tsens esp_driver_parlio esp_driver_gpio esp_driver_dma esp_driver_pcnt cyd_c5 bt)
+if(NOT DEFINED SCOUT_RUST_CORE AND CONFIG_ESPSOUP_CYD_UI)
+    set(SCOUT_RUST_CORE ON)
 endif()
-
-if(IDF_TARGET STREQUAL "esp32c5" OR IDF_TARGET STREQUAL "esp32c6" OR IDF_TARGET STREQUAL "esp32c61")
-    set(receiver "families/c5_c6_c61/receiver.c")
-    if(IDF_TARGET STREQUAL "esp32c6" AND FILTER_REGISTER_PROBE)
-        message(FATAL_ERROR "Filter register diagnostics are not characterized for C6")
-    endif()
-    list(APPEND probes SAMPLE_RATE_PROBE FILTER_REGISTER_PROBE C5_TUNE_PROBE)
-    if(IDF_TARGET STREQUAL "esp32c5")
-        if(NOT DEFINED SCOUT_RUST_CORE AND CONFIG_ESPSOUP_CYD_UI)
-            set(SCOUT_RUST_CORE ON)
-        endif()
-        # ESPsoup extensions: on-chip temperature sensor, PARLIO RX + GPIO for the
-        # gap-free capture path, GDMA (async memcpy) for the gap diagnostics.
-        list(APPEND dependencies esp_driver_tsens esp_driver_parlio esp_driver_gpio esp_driver_dma esp_driver_pcnt)
-        # RockBase NM-CYD-C5 touch-screen UI (CONFIG_ESPSOUP_CYD_UI, sdkconfig.defaults.cyd-c5).
-        list(APPEND dependencies cyd_c5 bt)
-        list(APPEND sources "families/c5_c6_c61/composite/bench_hw.c")
-        if(NOT SCOUT_RUST_CORE)
-            list(APPEND sources "families/c5_c6_c61/composite/bench.c"
-                 "families/c5_c6_c61/composite/cvbs.c" "families/c5_c6_c61/composite/patterns.c")
-        endif()
-        option(C5_GAP_PROBE "Build C5 dump-bank gap diagnostics (never package)" OFF)
-        option(SCOUT_VIDEO_PROBE "Enable wired video frame readback for bench testing" OFF)
-        list(APPEND probes C5_GAP_PROBE SCOUT_VIDEO_PROBE)
-    endif()
+if(NOT SCOUT_RUST_CORE)
+    list(APPEND sources "families/c5_c6_c61/composite/bench.c"
+         "families/c5_c6_c61/composite/cvbs.c" "families/c5_c6_c61/composite/patterns.c")
 endif()
 
-if(IDF_TARGET STREQUAL "esp32s31")
-    list(APPEND sources "${target_dir}/s31_fft_rnd.S" "${target_dir}/s31_unpack.S")
-    list(APPEND fragments "${target_dir}/linker.lf")
-endif()
-
-if(IDF_TARGET STREQUAL "esp32c61" OR IDF_TARGET STREQUAL "esp32s31")
-    list(APPEND sources "common/burst_gain_table.c")
-endif()
-
-idf_component_register(SRCS "${receiver}" ${sources}
-    LDFRAGMENTS ${fragments}
-    PRIV_INCLUDE_DIRS "common" ${target_includes} "diagnostics"
+idf_component_register(SRCS ${sources}
+    PRIV_INCLUDE_DIRS "common" "${target_dir}" "diagnostics"
     REQUIRES ${dependencies})
 
 # Keep the linker guard beside the backend whose SRAM aperture it protects.
 target_link_options(${COMPONENT_LIB} INTERFACE
     "-T${CMAKE_CURRENT_LIST_DIR}/${target_dir}/sram_guard.ld")
-if(IDF_TARGET STREQUAL "esp32c61" OR IDF_TARGET STREQUAL "esp32s31")
-    target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=phy_write_gain_mem")
-endif()
-if(IDF_TARGET STREQUAL "esp32c2")
-    target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=soc_get_available_memory_regions")
-endif()
 foreach(probe IN LISTS probes)
     if(${probe})
         target_compile_definitions(${COMPONENT_LIB} PRIVATE "${probe}=1")
