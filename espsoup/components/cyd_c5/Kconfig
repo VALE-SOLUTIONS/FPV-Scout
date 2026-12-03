@@ -15,6 +15,13 @@ menu "NM-CYD-C5 display"
                 ST7789 IPS panel at a 34-column offset, LCD reset on GPIO26,
                 backlight GPIO10, WS2812 GPIO8, TF card CS GPIO4. No touch panel:
                 the UI stays on the all-signal scanning menu.
+
+        config CYD_C5_BOARD_WAVESHARE_TOUCH169
+            bool "Waveshare ESP32-C5-Touch-LCD-1.69 (240x280, CST816S touch)"
+            help
+                ST7789V2 IPS panel at a 20-row offset (SCK 23, MOSI 7, CS 27, DC 24,
+                backlight 26), CST816S capacitive touch on I2C (SDA 8, SCL 9, INT 5)
+                with its reset on the TCA9554 expander. No RGB LED or TF card.
     endchoice
 
     config CYD_C5_BUZZER_GPIO
