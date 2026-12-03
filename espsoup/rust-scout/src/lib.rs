@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// FPV Scout's detector, confirmation, navigation, spectrum and composite core.
+// SignalScout's detector, confirmation, navigation, spectrum and composite core.
 #![no_std]
 
 mod composite;

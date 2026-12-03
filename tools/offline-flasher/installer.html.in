@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>FPV Scout Offline Installer</title>
+  <title>SignalScout Offline Installer</title>
   <style>
     :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; color: #eef3fa; background: #0a0e14; }
     * { box-sizing: border-box; }
@@ -53,7 +53,7 @@
 <body>
   <main>
     <header>
-      <h1>FPV Scout</h1>
+      <h1>SignalScout</h1>
       <p class="subtitle">Offline firmware installer for the RockBase NM-CYD-C5</p>
     </header>
     <div class="layout">
@@ -77,7 +77,7 @@
           <p class="note">Install only on the RockBase NM-CYD-C5. Check the model printed on the board. The USB check verifies the chip and flash size. Save a full backup to restore the factory firmware later.</p>
           <div class="actions">
             <button id="backup" class="secondary" disabled>Save 16 MB backup</button>
-            <button id="install" class="primary" disabled>Install FPV Scout</button>
+            <button id="install" class="primary" disabled>Install SignalScout</button>
           </div>
         </div>
         <div id="progress-wrap" class="progress" hidden>
@@ -104,7 +104,7 @@
     <footer>
       <details>
         <summary>Licenses and source</summary>
-        <p>See the <a href="https://github.com/VALE-SOLUTIONS/FPV-Scout/tree/@@SOURCE_TAG@@">FPV Scout source and notices</a>. The firmware is GPL-3.0-only. Bundled installer dependencies retain their license notices below.</p>
+        <p>See the <a href="https://github.com/VALE-SOLUTIONS/FPV-Scout/tree/@@SOURCE_TAG@@">SignalScout source and notices</a>. The firmware is GPL-3.0-only. Bundled installer dependencies retain their license notices below.</p>
         <pre>@@LICENSES@@</pre>
       </details>
     </footer>
@@ -237,7 +237,7 @@
       });
       progress("All three images verified", 1);
       await close();
-      status("FPV Scout installed. Press RESET on the CYD to start it.");
+      status("SignalScout installed. Press RESET on the CYD to start it.");
     }
 
     async function saveBackup({ loader, transport }) {

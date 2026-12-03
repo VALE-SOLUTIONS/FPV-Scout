@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Headless FPV Scout for the NiceMCU ESP32-C5 Mini: 5.8 GHz sweep -> onboard LED (or 4 WS2812 LEDs) + buzzer.
+ * Headless SignalScout for the NiceMCU ESP32-C5 Mini: 5.8 GHz sweep -> onboard LED (or 4 WS2812 LEDs) + buzzer.
  * Mouse-wheel encoder sets the alert threshold, the click switch mutes, holding it shows the battery.
  * Receive-only: the radio is never asked to transmit (no association, no probes, no ESP-NOW). */
 #include "scout_dual.h"

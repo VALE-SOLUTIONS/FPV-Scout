@@ -18,7 +18,7 @@ int64_t scout_radio_last_t0;
 int cmd_parse(char *cmd, char *name, int *argc, char **argv) {
     (void)cmd; (void)name; (void)argc; (void)argv; return -1;
 }
-/* Reuse FPV Scout's 5 GHz tuning path (including phy_param crystal selection). */
+/* Reuse SignalScout's 5 GHz tuning path (including phy_param crystal selection). */
 #include "../targets/esp32c5/chip.h"
 extern void phy_stop_tx_tone(unsigned);
 extern void phy_pbus_workmode(void);

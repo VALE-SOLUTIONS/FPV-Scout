@@ -1,7 +1,7 @@
-# FPV Scout offline installer
+# SignalScout offline installer
 
 Download the [latest offline installer](https://github.com/VALE-SOLUTIONS/FPV-Scout/releases/latest/download/FPV-Scout-Offline-Flasher.html)
-and open it directly in desktop Chrome or Edge. It installs FPV Scout
+and open it directly in desktop Chrome or Edge. It installs SignalScout
 on the RockBase NM-CYD-C5 with 16 MB of flash and contains all three release
 images and their checksums. The page runs from disk without an internet
 connection or server.
@@ -13,7 +13,7 @@ identifies the target display hardware. If the USB reset fails, use **Manual
 connection** with the board's **BOOT** and **RESET** buttons.
 
 **Save 16 MB backup** reads and verifies the current flash and saves a local
-file. Keep it private. **Install FPV Scout** writes and verifies the bootloader
+file. Keep it private. **Install SignalScout** writes and verifies the bootloader
 at `0x2000`, the partition table at `0x8000`, and the app at `0x20000`. It writes
 only the sectors covering those images. Press **RESET** after the app reports
 that installation finished. See the [scanner recovery guide](../../docs/scanner.md#installation-and-recovery)

@@ -60,7 +60,7 @@ def build(packages, app_path, output):
     check_layout(bootloader, partitions, app)
     version = app[48:80].split(b"\0", 1)[0].decode("ascii")
     sections = [("Bootloader", 0x2000, bootloader), ("Partition table", 0x8000, partitions),
-                ("FPV Scout", 0x20000, app)]
+                ("SignalScout", 0x20000, app)]
     manifest = {"version": version, "images": [
         {"name": name, "address": address, "size": len(data), "sha256": digest(data),
          "base64": base64.b64encode(data).decode("ascii")}

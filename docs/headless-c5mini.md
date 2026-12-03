@@ -1,6 +1,6 @@
 # Headless C5 Mini
 
-A pocket FPV Scout with no screen. A NiceMCU ESP32-C5 Mini sweeps 5362–5945 MHz (the 5.8 GHz
+A pocket SignalScout with no screen. A NiceMCU ESP32-C5 Mini sweeps 5362–5945 MHz (the 5.8 GHz
 FPV band) and reports the strongest signal above the noise floor on four LEDs and a buzzer.
 Receive-only: the radio never transmits (no association, no probe requests, no ESP-NOW).
 

@@ -1,6 +1,6 @@
 # Composite Bench on the RockBase CYD
 
-Open **Composite Bench** from the FPV Scout main menu to start a black NTSC picture. **Next pattern** cycles black, bars, grid, ramp, half black and half white, and a moving box. **Use PAL** or **Use NTSC** changes timing. The CYD previews the same quantized samples as the wired output in either display orientation.
+Open **Composite Bench** from the SignalScout main menu to start a black NTSC picture. **Next pattern** cycles black, bars, grid, ramp, half black and half white, and a moving box. **Use PAL** or **Use NTSC** changes timing. The CYD previews the same quantized samples as the wired output in either display orientation.
 
 ![Composite Bench preview](img/scout-composite-bench.png)
 
@@ -29,6 +29,6 @@ Build with ESP-IDF 6.0.2 and the existing RockBase defaults. The RockBase defaul
 
 On the standalone Scout partition layout, replace the application at `0x20000` using the native USB COM port. Preserve the installed app for rollback and leave the bootloader, partition table and touch calibration in place. Restore the saved app to the same address to roll back.
 
-The CVBS generator and patterns are adapted from C5VTX through the standalone Composite Bench source and retain GPL-3.0-only. FPV Scout packs four samples into each byte, so the NTSC buffer is 41,658 bytes, one quarter of an 8-bit raster at the same dimensions. PAL uses five pulses in each of the pre-equalizing, broad and post-equalizing sections.
+The CVBS generator and patterns are adapted from C5VTX through the standalone Composite Bench source and retain GPL-3.0-only. SignalScout packs four samples into each byte, so the NTSC buffer is 41,658 bytes, one quarter of an 8-bit raster at the same dimensions. PAL uses five pulses in each of the pre-equalizing, broad and post-equalizing sections.
 
 **C5VRX by Twotoz and the C5VRX contributors** demonstrated the passive DAC approach. The RockBase pin assignment here differs from the XIAO carrier. See the [canonical project](https://github.com/Twotoz/C5VRX) and [official site with Discord invite](https://twotoz.github.io/C5VRX/).

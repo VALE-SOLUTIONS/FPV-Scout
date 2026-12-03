@@ -1,4 +1,4 @@
-# FPV Scout - RockBase NM-CYD-C5
+# SignalScout - RockBase NM-CYD-C5
 
 The [headless C5 Mini](docs/headless-c5mini.md) needs no screen: a NiceMCU ESP32-C5 Mini
 scans 5.8 GHz and shows hits on its LED (or four WS2812s) and a buzzer, with a mouse-wheel encoder and a click
@@ -46,7 +46,7 @@ To try the controls before installing, [download the offline simulator](https://
 
 ## Use and build
 
-- [FPV Scout Wiki](https://github.com/VALE-SOLUTIONS/FPV-Scout/wiki)
+- [SignalScout Wiki](https://github.com/VALE-SOLUTIONS/FPV-Scout/wiki)
 - [Offline flasher build source and instructions](tools/offline-flasher)
 - [Installation, recovery, calibration and controls](docs/scanner.md)
 - [Validation and remaining hardware checks](docs/validation.md)
@@ -60,6 +60,6 @@ The firmware source is in `espsoup/`. The tagged source and pinned build instruc
 
 The radio backend, FFT and capture engine derive from [ESPsoup](https://github.com/pit711/espsoup-firmware) by Peter Holzhauser and contributors, based on [ESPARGOS ESP-SDR](https://github.com/ESPARGOS/esp-sdr). Their GPL-3.0-or-later source notices, [LICENSE](espsoup/LICENSE) and [NOTICE](espsoup/NOTICE) are retained.
 
-The LCD video renderer adapts the earlier NM-CYD-C5 port of **C5VRX by Twotoz and the C5VRX contributors**, based on upstream commit `8b60fef0f43f43a5305d941568c5975386867fc0`: [canonical source](https://github.com/Twotoz/C5VRX), [official website and Discord invite](https://twotoz.github.io/C5VRX/). It reuses snapshot FM discrimination, sync timing and grayscale line placement, with provenance and changes recorded in [recovered sources](docs/reused-sources.md). FPV Scout is an independent project. The combined firmware uses [GPL-3.0-only](LICENSE). See the original [C5VRX branding terms](licenses/C5VRX-branding.md) and [component notices](docs/reused-sources.md).
+The LCD video renderer adapts the earlier NM-CYD-C5 port of **C5VRX by Twotoz and the C5VRX contributors**, based on upstream commit `8b60fef0f43f43a5305d941568c5975386867fc0`: [canonical source](https://github.com/Twotoz/C5VRX), [official website and Discord invite](https://twotoz.github.io/C5VRX/). It reuses snapshot FM discrimination, sync timing and grayscale line placement, with provenance and changes recorded in [recovered sources](docs/reused-sources.md). SignalScout is an independent project. The combined firmware uses [GPL-3.0-only](LICENSE). See the original [C5VRX branding terms](licenses/C5VRX-branding.md) and [component notices](docs/reused-sources.md).
 
 Inter font assets retain their [SIL Open Font License](tools/fonts/OFL.txt), also included beside the generated atlas.

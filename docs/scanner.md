@@ -1,4 +1,4 @@
-# FPV Scout guide
+# SignalScout guide
 
 ## Signal Log
 
@@ -198,7 +198,7 @@ In Settings, tap **Next image** under **Wallpaper** to cycle through files
 alphabetically. The selected filename appears at the bottom of Settings,
 and the selection is saved across reboots.
 
-FPV Scout also checks the card at startup. If the folder has no choices,
+SignalScout also checks the card at startup. If the folder has no choices,
 the original `wallpaper.png` and `wallpaper.gif` files in the card root
 still work, with PNG taking priority.
 
@@ -275,7 +275,7 @@ python -m esptool --chip esp32c5 -p COMx --before no-reset --after watchdog-rese
 |---|---|---|
 | NVS (touch calibration and settings) | `0x9000` | `0x6000` |
 | PHY initialization | `0x11000` | `0x1000` |
-| FPV Scout factory app | `0x20000` | `0x200000` |
+| SignalScout factory app | `0x20000` | `0x200000` |
 
 There is no OTA selection partition or C5VRX app slot in the new table. The bootloader is at `0x2000`, and the partition table is at `0x8000`.
 
