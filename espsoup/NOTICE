@@ -39,7 +39,7 @@ Third-party components keep their own licenses and copyright notices, in
 particular the Apache-2.0 ESP-IDF compatibility code in
 platform/esp32s2/esp_usb_cdc_rom_console/, the ESP-DSP component in
 components/esp-dsp (Apache-2.0, see components/esp-dsp/LICENSE) and the
-FFT kernels derived from ESP-DSP in main/targets/esp32s3/s3_fft_rnd.S and
+FFT kernel derived from ESP-DSP in
 main/targets/esp32s31/burst/s31_fft_rnd.S. Binary builds also contain
 ESP-IDF including Espressif's binary Wi-Fi/PHY libraries (Apache-2.0).
 

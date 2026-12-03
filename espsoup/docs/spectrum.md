@@ -21,9 +21,7 @@ five-field profiles inherit the top-level `continuous` value. Capabilities
 are specific to the connection: C3/C6/C61 use snapshot FFT on UART and
 continuous 256-bin capture on native USB. S31 supports continuous capture at
 all advertised FFT sizes and rates on native USB, with snapshots over UART.
-S3 spectra require native USB.
-Unsupported controls stay hidden. Existing S3 firmware without `SPECCAPS`
-uses the original S3 compatibility profiles.
+Unsupported controls stay hidden.
 
 Send `SPEC <milliseconds> <stride> <units_per_frame> <detector> <rate_code>
 <fft_bins> [stats]`. When `CAPS` includes `SPECSTAT`, append `1` to receive
@@ -65,7 +63,7 @@ SPECEND status detail units pairs elapsed_us late_max work_max_cycles frames dro
 ```
 
 Normal stops return status 0. A bank deadline/continuity failure stops capture
-instead of silently presenting broken timing. Empty S3 frames are dropped.
+instead of silently presenting broken timing.
 A host that stops reading can lose a partial frame and the end record when
 bounded output timeouts expire. The decoder resynchronizes on CRC-valid frames
 or an end record; if it cannot establish the end boundary, it marks the
@@ -100,9 +98,7 @@ the display. Raw I/Q captures retain their original behavior.
 
 ## Implementation constraints
 
-S3 uses three SRAM banks and a bare second-core worker for SIMD unpacking,
-FFT, power accumulation and encoding. Core 0 owns bank rotation and USB and
-assists with FFTs when its deadline permits. Bank revocation waits for active
+Bank revocation waits for active
 readers before giving SRAM back to the RF writer. DC state has one owner.
 `DUAL 0` selects the single-core fallback, `DUAL 1` enables the worker with
 assistance (default), and `DUAL 2` disables assistance. `DUAL?` returns the
@@ -134,9 +130,9 @@ work; the stream counters report it.
 ## Validation
 
 All advertised rate/FFT/detector combinations were checked on ESP32, C3, C5,
-C6, C61, S2, S3 and S31, using UART on ESP32 and native USB on the others.
+C6, C61, S2 and S31, using UART on ESP32 and native USB on the others.
 Checks covered frame CRCs, command access after capture, host stops, recovery
-from reader stalls, and switching modes in the browser. S3 single-core, worker-only and assisted profiles are checked separately.
+from reader stalls, and switching modes in the browser.
 Alternate UART wiring
 on the native-USB boards was not tested. Continuous capture was checked using
 hardware indices and bank boundaries, not calibrated RF phase coherence.

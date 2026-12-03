@@ -51,7 +51,6 @@ unsigned rtc_clk_xtal_freq_get(void){return 40;}
             ('esp32h2', 'static void tune_rx(', '#define send_bytes', 'tune_rx(f)'),
             ('esp32c3', 'static void tune_rx(', '#define send_bytes', 'tune_rx(f)'),
             ('esp32s2', 'static void s2_tune(', '#define S2_FREQ_MIN', 's2_tune(f)'),
-            ('esp32s3', 'static void s3_tune(', '#define S3_FREQ_MIN', 's3_tune(f)'),
         ]:
             source = (MAIN/'targets'/target/'receiver.c').read_text()
             helpers[target] = (source[source.index(start):source.index(end)], call)
@@ -189,7 +188,7 @@ static void vTaskDelay(unsigned t){}
 static unsigned rom_chip_i2c_readReg(unsigned a,unsigned b,unsigned c){return 0;}
 static unsigned phy_i2c_readReg(unsigned a,unsigned b,unsigned c){return 0;}
 '''
-        for target in ['esp32s2','esp32s3','esp32s31']:
+        for target in ['esp32s2','esp32s31']:
             with self.subTest(target=target):
                 target_dir=MAIN/'targets'/target
                 if target=='esp32s31':

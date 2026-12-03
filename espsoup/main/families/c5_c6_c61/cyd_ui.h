@@ -4,9 +4,6 @@
  */
 #pragma once
 #include "cyd_c5.h"
-#ifndef CYD_TOUCH_I2C
-#define CYD_TOUCH_I2C 0   /* the S3 ports' cyd_c5.h stand-in has no board options */
-#endif
 #include "nvs.h"
 #include "cyd_wallpaper.h"
 #include "scout_version.h"

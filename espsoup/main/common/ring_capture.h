@@ -33,12 +33,7 @@
 #define RING_PAIRS 16384u
 #define RING_THRESHOLD 12288u        /* switch banks after this many pairs */
 #endif
-#if !CONFIG_IDF_TARGET_ESP32S3
 #define RING_SPEC_NFFT_MAX 256u
-#else
-#define RING_SPEC_NFFT_MAX 2048u         /* SPEC FFT sizes: 256, 512, 1024, 2048 */
-
-#endif
 
 typedef enum {
     RING_OK = 0,
@@ -95,11 +90,3 @@ unsigned ring_capture_rate_hz(unsigned rate);
 bool ring_capture_valid_nfft(unsigned n);
 /* 0 Hz handling after the FFT: 0 = notch bin 0, 1 = slow DC tracker (default). */
 #define ring_capture_dc_mode spectrum_dc_mode
-#if CONFIG_IDF_TARGET_ESP32S3
-/* Second core as SPEC worker (started by ring_capture_init when available). */
-bool ring_capture_core1_alive(void);
-bool ring_capture_dual_active(void);
-void ring_capture_set_dual(bool on);
-extern bool ring_capture_assist;     /* core 0 helps core 1 between bank switches */
-extern uint32_t ring_capture_c0_blocks; /* blocks core 0 handed off in the last run */
-#endif

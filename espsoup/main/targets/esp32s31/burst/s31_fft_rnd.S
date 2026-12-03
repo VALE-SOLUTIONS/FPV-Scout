@@ -16,8 +16,7 @@
 
 #if (dsps_fft2r_sc16_arp4_enabled == 1)
 
-// S31 SIMD FFT, derived from ESP-DSP arp4. As in the S3 kernel,
-// add one to each sum branch to counter truncation bias, and process every
+// S31 SIMD FFT, derived from ESP-DSP arp4. Add one to each sum branch to counter truncation bias, and process every
 // final-stage group (the upstream loop skips eight samples). Keep this
 // routine on the SIMD-capable core (core 1); changing cores breaks cycle timing.
     .text

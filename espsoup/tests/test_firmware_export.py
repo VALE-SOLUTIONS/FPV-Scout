@@ -17,9 +17,9 @@ class FirmwareExport(unittest.TestCase):
         self.build = self.root / 'build'
         (self.build / 'config').mkdir(parents=True)
         (self.build / 'CMakeCache.txt').write_text('SAMPLE_RATE_PROBE:BOOL=OFF')
-        (self.build / 'config/sdkconfig.json').write_text(json.dumps({'IDF_TARGET': 'esp32s3'}))
+        (self.build / 'config/sdkconfig.json').write_text(json.dumps({'IDF_TARGET': 'esp32c6'}))
         (self.build / 'app.bin').write_bytes(b'firmware test fixture')
-        self.args = dict(extra_esptool_args={'chip': 'esp32s3'},
+        self.args = dict(extra_esptool_args={'chip': 'esp32c6'},
                          flash_settings={'flash_size': '2MB', 'flash_mode': 'dio', 'flash_freq': '80m'},
                          flash_files={'0x10000': 'app.bin'})
         self.save_args()
@@ -28,14 +28,14 @@ class FirmwareExport(unittest.TestCase):
         (self.build / 'flasher_args.json').write_text(json.dumps(self.args))
 
     def export(self):
-        return exporter.export(self.build, self.root / 'output', 'esp32s3', 'ESP32-S3', 'commit', True)
+        return exporter.export(self.build, self.root / 'output', 'esp32c6', 'ESP32-C6', 'commit', True)
 
     def test_manifest_and_cli_offsets(self):
         manifest = json.loads(self.export().read_text())
-        variant = manifest['variants']['esp32s3']
+        variant = manifest['variants']['esp32c6']
         self.assertEqual(variant['flash_size_policy'], 'minimum')
         self.assertEqual(variant['parts'][0]['offset'], 65536)
-        self.assertIn('0x10000 esp32s3/0-app.bin', (self.root / 'output/flash_args').read_text())
+        self.assertIn('0x10000 esp32c6/0-app.bin', (self.root / 'output/flash_args').read_text())
 
     def test_streaming_profile_identifies_its_application(self):
         (self.build / 'CMakeCache.txt').write_text('ESP_SDR_STREAMING:BOOL=ON\n')
@@ -54,7 +54,7 @@ class FirmwareExport(unittest.TestCase):
         data[128:139] = b'Sep 28 2026'
         (self.build / 'app.bin').write_bytes(data)
         manifest = json.loads(self.export().read_text())
-        self.assertEqual(manifest['variants']['esp32s3']['build_date'], '2026-09-28')
+        self.assertEqual(manifest['variants']['esp32c6']['build_date'], '2026-09-28')
         self.assertIsNone(exporter.firmware_build_date(b'not an app'))
 
     def test_probe_firmware_rejected(self):
@@ -84,11 +84,11 @@ class FirmwareExport(unittest.TestCase):
 
     def test_detect_resolves_configured_size_and_preserves_no_stub(self):
         (self.build / 'config/sdkconfig.json').write_text(json.dumps(
-            {'IDF_TARGET': 'esp32s3', 'ESPTOOLPY_FLASHSIZE': '16MB'}))
+            {'IDF_TARGET': 'esp32c6', 'ESPTOOLPY_FLASHSIZE': '16MB'}))
         self.args['flash_settings']['flash_size'] = 'detect'
         self.args['extra_esptool_args']['stub'] = False
         self.save_args()
-        variant = json.loads(self.export().read_text())['variants']['esp32s3']
+        variant = json.loads(self.export().read_text())['variants']['esp32c6']
         self.assertEqual(variant['flash_size'], '16MB')
         self.assertIn('--no-stub', (self.root / 'output/flash_command.txt').read_text())
 

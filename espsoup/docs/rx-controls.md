@@ -12,8 +12,8 @@ Hardware AGC is the default; manual gain indices are not absolute gain in dB.
 
 ## Gain implementation
 
-Gain maxima come from the calibrated PHY tables where available. C61 and S3
-read AGCPWR_CTRL7 bits 8–14; C5 uses its PHY gain-table setup; S31 snapshots
+Gain maxima come from the calibrated PHY tables where available. C61
+reads AGCPWR_CTRL7 bits 8–14; C5 uses its PHY gain-table setup; S31 snapshots
 its generated table. H2 reads the calibrated maximum from `phy_param[83]`
 and keeps Bluetooth RX forced on when returning to hardware AGC.
 
@@ -38,7 +38,6 @@ Out-of-range requests are rejected.
 | C6 | 12–54 MHz | 4/5 | 6 bits |
 | C61 / S31 | 13–54 MHz | 4/5 | 6 bits |
 | S2 | 15–60 MHz | 4/5 | 6 bits |
-| S3 | 13–69 MHz | 4/5 | 6 bits |
 
 The register mappings use BBTOP block 0x67, I2C host 1. Capture code preserves
 unrelated bits and restores calibrated registers before transfer or retuning,

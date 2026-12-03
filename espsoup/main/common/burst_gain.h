@@ -30,7 +30,7 @@ static unsigned gain_max(void) {
 #endif
     #if CONFIG_IDF_TARGET_ESP32C5
     return maximum<90u ? maximum : 0u;
-#elif CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32S2
+#elif CONFIG_IDF_TARGET_ESP32S2
     return maximum<=82u ? maximum : 0u;
 #else
     return maximum<80u ? maximum : 0u;

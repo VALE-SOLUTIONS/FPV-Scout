@@ -101,7 +101,6 @@ While we have a very good understanding of how the IQ sampling functionality wor
 | ESP32-H4 | 🚧 | — | — | — | — |
 | ESP32-P4 | ❌ | — | — | — | — |
 | ESP32-S2 | ✅ | USB-OTG CDC | GPIO43 / GPIO44 | 4 MB | — |
-| ESP32-S3 | ✅ | Serial/JTAG | GPIO43 / GPIO44 | 2 MB | — |
 | ESP32-S31 | ✅ | Serial/JTAG | GPIO58 / GPIO59 | 2 MB | [High Speed USB / Ethernet streaming at up to 40 MSa/s (experimental)](#s31-streaming) |
 
 ✅ Supported · 🚧 Not yet supported · ❌ Unsupported (no integrated radio).
@@ -143,7 +142,6 @@ transport before offering this mode.
 | ESP32-H2 | — | 256–2048 bins; 6.4/10.667/16/32 MS/s; USB or UART |
 | ESP32-C61 | 256 bins; 4/8/10/20/40/80 MS/s; native USB | 512/1024 bins over USB; 256–1024 over UART |
 | ESP32-S2 | — | 256–2048 bins; 16/40/80 MS/s; USB or UART |
-| ESP32-S3 | 256–2048 bins; 16/40/80 MS/s; native USB | — |
 | ESP32-S31 | 256–2048 bins; 4/8/10/20/40/80 MS/s; native USB | Same FFT sizes and rates over UART |
 
 Continuous capture keeps the RF writer running, but the CPU analyzes only
@@ -152,13 +150,12 @@ every short RF event will be visible. Snapshot FFT stops reception between
 captures; the viewer labels these gaps explicitly. Raw I/Q capture remains
 available separately.
 
-The original S3 Turbo Mode was developed by Zoltan Doczi from
+The continuous capture derives from the original ESP32-S3 Turbo Mode by Zoltan Doczi from
 [Z2Labs](https://www.z2labs.io/). The shared implementation extends it with
 C6/C61 bank rotation, C3 live-bank reads, S31 dual-core SIMD processing with
 continuous bank rotation, and portable snapshot FFTs.
 See [spectrum protocol and hardware validation](docs/spectrum.md) for the
-wire format, limitations and test results. The S3 ring diagnostic host tool
-is [tools/s3_ring.py](tools/s3_ring.py).
+wire format, limitations and test results.
 
 <a id="esp32-c5-extensions-espsoup"></a>
 
@@ -227,10 +224,10 @@ matching SDK, initialize its submodules, run `install.sh <target>`, and source
 Use a separate build directory and configuration for each chip:
 
 ```sh
-idf.py -B build-s3 -DIDF_TARGET=esp32s3 \
-  -DSDKCONFIG=sdkconfig.s3 \
-  -DSDKCONFIG_DEFAULTS=sdkconfig.defaults.esp32s3 build
-idf.py -B build-s3 -p /dev/ttyACM0 flash
+idf.py -B build-c6 -DIDF_TARGET=esp32c6 \
+  -DSDKCONFIG=sdkconfig.c6 \
+  -DSDKCONFIG_DEFAULTS=sdkconfig.defaults.esp32c6 build
+idf.py -B build-c6 -p /dev/ttyACM0 flash
 ```
 
 Substitute the target and paths for your chip. S31 also requires `idf.py --preview`.
@@ -301,7 +298,6 @@ validated.
 - **C61:** 80/40/20/10/8/4 MS/s; 13–54 MHz bandwidth.
 - **C6:** 80 MS/s; 12–54 MHz bandwidth.
 - **S2:** 80/40/16 MS/s; 15–60 MHz bandwidth; up to 12,284 complex samples.
-- **S3:** 13–69 MHz bandwidth.
 - **S31:** 80/40/20/10/8/4 MS/s; 13–54 MHz bandwidth.
 
 Captures have gaps; nominal sample rates exceed sustained serial throughput.
@@ -360,5 +356,5 @@ the mechanism in your own projects under a license of your choice**.
 Third-party components retain their own licenses and copyright notices,
 including the Apache-2.0 ESP-IDF compatibility code in
 `platform/esp32s2/esp_usb_cdc_rom_console/`, the pinned
-[ESP-DSP component](components/esp-dsp/LICENSE), and the derived FFT kernels
-in `main/targets/esp32s3/s3_fft_rnd.S` and `main/targets/esp32s31/burst/s31_fft_rnd.S`.
+[ESP-DSP component](components/esp-dsp/LICENSE), and the derived FFT kernel
+in `main/targets/esp32s31/burst/s31_fft_rnd.S`.

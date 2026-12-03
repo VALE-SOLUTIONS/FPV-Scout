@@ -1,4 +1,4 @@
-/* Scalar FFT processing for cores without the S3 SIMD kernel. A completed
+/* Scalar FFT processing. A completed
  * block is copied out of RF SRAM immediately, then processed in short slices
  * across as many bank rotations as necessary. Each frame describes exactly
  * that block; skipped RF time is visible in the sample indices. */

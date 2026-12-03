@@ -60,5 +60,5 @@ int main(void) {
     sweep(5362,5945,5843000,30);
     sweep(5362,5945,5365000,30);
     sweep(5362,5945,5943000,30);
-    puts("S3 and C5 real scan pipeline: tone frequency/amplitude, all bins, band edges and capture failures passed");
+    puts("C5 real scan pipeline: tone frequency/amplitude, all bins, band edges and capture failures passed");
 }

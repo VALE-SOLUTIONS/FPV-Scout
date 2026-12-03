@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Bounded snapshot adapters from targets/esp32s3/receiver.c and
- * families/c5_c6_c61/receiver.c. Original ESPsoup / ESP-SDR notices apply.
+ * Bounded snapshot adapter from families/c5_c6_c61/receiver.c. Original ESPsoup / ESP-SDR notices apply.
  * No association, probe requests, or RF transmit commands are used. */
 #include "scout_dual.h"
 #include "esp_event.h"

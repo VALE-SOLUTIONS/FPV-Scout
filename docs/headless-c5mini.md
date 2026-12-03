@@ -89,5 +89,5 @@ mute flashes purple or white, the battery shows in green.
 Flash it over the C5 Mini's USB-C like the C5 receiver. The USB console is off, so the board
 prints nothing. Host test: `tools/test_scout_headless.c`.
 
-Limits: 5.8 GHz only (2.4 GHz is the S3's band in the dual build), and it shows only the
+Limits: 5.8 GHz only, and it shows only the
 strongest signal, not its channel.
