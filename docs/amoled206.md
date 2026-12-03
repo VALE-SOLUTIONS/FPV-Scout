@@ -1,6 +1,6 @@
 # Waveshare ESP32-S3-Touch-AMOLED-2.06
 
-Experimental FPVScout target: 410 x 502 CO5300 QSPI AMOLED, FT3168 touch,
+Experimental SignalScout target: 410 x 502 CO5300 QSPI AMOLED, FT3168 touch,
 32 MB flash and 8 MB PSRAM. Reuses the S3 main UI, local 2.4 GHz receiver,
 optional C5 remote 5.8 GHz receiver, log, pairing and sound controls.
 The logical UI is scaled inside a 24-pixel margin on every edge; touch uses

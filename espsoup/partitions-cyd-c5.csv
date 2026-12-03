@@ -1,4 +1,4 @@
-# FPV Scout: one factory app, no OTA switching or C5VRX slot.
+# SignalScout: one factory app, no OTA switching or C5VRX slot.
 # Retain the old NVS address for the board's touch calibration.
 # Name, Type, SubType, Offset, Size
 nvs, data, nvs, 0x9000, 0x6000,

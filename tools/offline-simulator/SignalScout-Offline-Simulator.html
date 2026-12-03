@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>FPV Scout Offline Simulator</title>
+  <title>SignalScout Offline Simulator</title>
   <style>
     :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; color: #eef3fa; background: #0a0e14; --mint: #66e1c8; --muted: #a7b6c8; }
     * { box-sizing: border-box; }
@@ -95,7 +95,7 @@
 <body>
 <main>
   <header>
-    <h1>FPV Scout Offline Simulator</h1>
+    <h1>SignalScout Offline Simulator</h1>
     <p class="sub">Explore the 1.19.0 CYD interface with simulated signals. Runs entirely in this browser.</p>
   </header>
   <div class="layout">
@@ -138,7 +138,7 @@
     control: { kind: "control", label: "Control Links", mhz: 2446, level: -53, unit: "dBFS", dbm: -56, quality: 88 },
     rid: { kind: "rid", label: "Remote ID", level: -61, unit: "dBm", dbm: -61, quality: 92 }
   };
-  const titles = { menu: "FPV Scout", scan: "Video Link Scanner", spectrum: "Spectrum", settings: "Settings", control: "Control Link Scanner", rid: "RemoteID Check", log: "Signal Log", bench: "Composite Bench", calibration: "Signal Calibration", analog: "Analog Video", digital: "Digital Video" };
+  const titles = { menu: "SignalScout", scan: "Video Link Scanner", spectrum: "Spectrum", settings: "Settings", control: "Control Link Scanner", rid: "RemoteID Check", log: "Signal Log", bench: "Composite Bench", calibration: "Signal Calibration", analog: "Analog Video", digital: "Digital Video" };
   const startPages = { menu: "Main Menu", scan: "Video Scan", control: "Control Links", rid: "Remote ID", spectrum: "Spectrum", log: "Signal Log", settings: "Settings" };
   const tools = { analog: "Analog Video", digital: "Digital Video", control: "Control Links", rid: "Remote ID" };
   const phases = ["analog", "digital", "control", "rid"];
@@ -410,7 +410,7 @@
     if (image.dataset.picture === "analog") {
       c.fillStyle = "#111d"; c.fillRect(w * .2, h * .39, w * .6, h * .23);
       c.font = "bold 19px system-ui"; c.fillStyle = "#fff"; c.textAlign = "center";
-      c.fillText("FPV SCOUT · DEMO", w / 2, h * .54);
+      c.fillText("SignalScout · DEMO", w / 2, h * .54);
     }
   }
   function updateScan(now) {
@@ -467,7 +467,7 @@
     }).join("\r\n") + "\r\n";
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
-    link.href = url; link.download = "FPV-Scout-Simulator-Log.csv"; link.click();
+    link.href = url; link.download = "SignalScout-Simulator-Log.csv"; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     state.notice = "CSV download requested";
   }

@@ -109,7 +109,7 @@ int main(int argc,char **argv) {
     assert(cyd_label_width("Signal Calibration",CYD_FONT_TITLE)<=CYD_W-77);
     assert(cyd_label_width("Switch off your video transmitter.",CYD_FONT_SMALL)<=CYD_W-32);
     assert(cyd_label_width("Listening for the reference signal.",CYD_FONT_SMALL)<=CYD_W-32);
-    assert(32+cyd_label_width("FPV Scout",CYD_FONT_TITLE)+cyd_label_width(SCOUT_VERSION_LABEL,CYD_FONT_SMALL)<=CYD_W);
+    assert(32+cyd_label_width("SignalScout",CYD_FONT_TITLE)+cyd_label_width(SCOUT_VERSION_LABEL,CYD_FONT_SMALL)<=CYD_W);
     assert(cyd_label_width("Composite",CYD_FONT_SMALL)<=CYD_W/2-26);
     assert(78+cyd_label_width("Signal Details",CYD_FONT_TITLE)<=CYD_W);
     assert(cyd_label_width("DJI OcuSync",CYD_FONT_UI)+

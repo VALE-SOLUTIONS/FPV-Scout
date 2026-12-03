@@ -1,4 +1,4 @@
-# FPVScout S3-C5 firmware
+# SignalScout S3-C5 firmware
 
 Separate experimental ESP-IDF images for the Waveshare S3 1.69-inch touch board
 and C5 Mini. Read the [guide](../../docs/s3-c5.md) and

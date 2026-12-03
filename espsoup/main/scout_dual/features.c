@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * S3 listener lifecycle adapted from FPV Scout's scout_remote_id.h.
+ * S3 listener lifecycle adapted from SignalScout's scout_remote_id.h.
  * IQ classifier/math provenance: rust-scout/src/digital.rs. */
 #include "scout_dual.h"
 #include "features.h"

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * The same Inter renderer and rounded view primitives as FPV Scout main. */
+ * The same Inter renderer and rounded view primitives as SignalScout main. */
 #pragma once
 #include "cyd_c5.h"
 #ifdef ESP_PLATFORM

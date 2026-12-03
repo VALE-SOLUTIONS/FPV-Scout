@@ -1,4 +1,4 @@
-FPVScout for Waveshare ESP32-S3-Touch-AMOLED-2.06 only
+SignalScout for Waveshare ESP32-S3-Touch-AMOLED-2.06 only
 32 MB flash, CO5300 410x502 QSPI panel and FT3168 touch.
 Voice warnings: Home -> Sound -> Voice Off/On; Test explicitly previews speech.
 Voice defaults Off for a fresh installation. Saved settings survive reboot.
@@ -15,7 +15,7 @@ with no driver error; physical audibility and finger touch need user confirmatio
 Physical SD slot is not enabled in this initial S3 port.
 
 Install from this folder using esptool 5.x and the actual board port:
-python -m esptool --chip esp32s3 -p COM14 --baud 921600 --after watchdog-reset write-flash --flash-mode dio --flash-size 32MB --flash-freq 80m 0x0 bootloader/bootloader.bin 0x8000 partition_table/partition-table.bin 0x10000 fpv_scout.bin
+python -m esptool --chip esp32s3 -p COM14 --baud 921600 --after watchdog-reset write-flash --flash-mode dio --flash-size 32MB --flash-freq 80m 0x0 bootloader/bootloader.bin 0x8000 partition_table/partition-table.bin 0x10000 signal_scout.bin
 
 A complete 32MB original flash recovery image was saved and device-digest verified
 before flashing. It is private and deliberately excluded from this firmware package.

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Shared FPV Scout main home renderer. Drawing primitives are supplied by the board. */
+ * Shared SignalScout main home renderer. Drawing primitives are supplied by the board. */
 #pragma once
 static void scout_home_render(const char *version,const char *phase,const char *const results[4]) {
     const bool landscape = cyd_landscape();
@@ -8,7 +8,7 @@ static void scout_home_render(const char *version,const char *phase,const char *
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182), teal = CYD_RGB(64,218,190);
     const char *const names[] = {"Analog Video", "Digital Video", "Control Links", "Remote ID"};
     const scout_bg_label_t heading[] = {
-        {16,9,"FPV Scout",white,CYD_FONT_TITLE},
+        {16,9,"SignalScout",white,CYD_FONT_TITLE},
         {width-16-cyd_label_width(version,CYD_FONT_SMALL),14,version,muted,CYD_FONT_SMALL},
         {16,35,phase,muted,CYD_FONT_SMALL},
     };
