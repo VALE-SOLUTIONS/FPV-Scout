@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 330" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <rect width="760" height="330" rx="14" fill="#0a0e14"/>
+  <text x="24" y="38" fill="#eef3fa" font-size="20" font-weight="600">SignalScout controls</text>
+  <text x="24" y="60" fill="#91a1b6" font-size="13">Touch boards (NM-CYD, Waveshare 1.69). Buttons on the side of the 1.69.</text>
+
+  <!-- phone-style screen -->
+  <rect x="34" y="84" width="150" height="220" rx="16" fill="#111824" stroke="#2a3a52" stroke-width="2"/>
+  <text x="50" y="110" fill="#eef3fa" font-size="13" font-weight="600">SignalScout</text>
+  <rect x="146" y="101" width="18" height="9" fill="none" stroke="#91a1b6"/><rect x="164" y="103" width="2" height="5" fill="#91a1b6"/><rect x="148" y="103" width="11" height="5" fill="#00e65a"/>
+  <rect x="48" y="122" width="122" height="30" rx="6" fill="#1b2636"/><rect x="51" y="127" width="3" height="20" fill="#ffd200"/>
+  <text x="60" y="141" fill="#eef3fa" font-size="10">Analog Video</text><text x="60" y="150" fill="#40dabe" font-size="8">R5 / 5843 MHz</text>
+  <rect x="48" y="158" width="122" height="30" rx="6" fill="#1b2636"/><rect x="51" y="163" width="3" height="20" fill="#46301a"/>
+  <text x="60" y="177" fill="#eef3fa" font-size="10">Digital Video</text><text x="60" y="186" fill="#91a1b6" font-size="8">No recent detection</text>
+  <rect x="48" y="194" width="122" height="30" rx="6" fill="#1b2636"/><rect x="51" y="199" width="3" height="20" fill="#123e24"/>
+  <text x="60" y="213" fill="#eef3fa" font-size="10">Control Links</text>
+  <rect x="48" y="230" width="122" height="30" rx="6" fill="#1b2636"/><rect x="51" y="235" width="3" height="20" fill="#16284e"/>
+  <text x="60" y="249" fill="#eef3fa" font-size="10">Remote ID</text>
+  <rect x="48" y="268" width="58" height="22" rx="6" fill="#1b2636"/><text x="57" y="283" fill="#eef3fa" font-size="9">Spectrum</text>
+  <rect x="112" y="268" width="58" height="22" rx="6" fill="#1b2636"/><text x="124" y="283" fill="#eef3fa" font-size="9">Alerts</text>
+
+  <!-- gestures -->
+  <g font-size="13" fill="#eef3fa">
+    <text x="216" y="100" fill="#40dabe" font-weight="600">TOUCH</text>
+    <circle cx="230" cy="122" r="7" fill="#40dabe"/>
+    <text x="250" y="127"><tspan font-weight="600">Tap</tspan> a card or button: open it</text>
+    <circle cx="225" cy="152" r="6" fill="#40dabe"/><circle cx="237" cy="152" r="6" fill="#40dabe"/>
+    <text x="250" y="157"><tspan font-weight="600">Double-tap</tspan> the sweep / waterfall: full screen</text>
+    <path d="M244 182 H216 M216 182 l8 -6 M216 182 l8 6" stroke="#40dabe" stroke-width="3" fill="none"/>
+    <text x="250" y="187"><tspan font-weight="600">Swipe left</tspan>: back (on the menu: open the hit)</text>
+    <path d="M230 202 V224 M230 202 l-6 8 M230 202 l6 8 M230 224 l-6 -8 M230 224 l6 -8" stroke="#40dabe" stroke-width="3" fill="none"/>
+    <text x="250" y="217"><tspan font-weight="600">Swipe up / down</tspan>: next / previous page</text>
+    <circle cx="230" cy="246" r="10" fill="none" stroke="#ffc060" stroke-width="3"/><circle cx="230" cy="246" r="4" fill="#ffc060"/>
+    <text x="250" y="251"><tspan font-weight="600">Hold 1.5 s anywhere</tspan>: mute / unmute alerts</text>
+    <text x="216" y="303" fill="#91a1b6" font-size="12">Tap the live video for full-screen landscape video; tap again to go back.</text>
+  </g>
+
+  <!-- buttons -->
+  <g font-size="13" fill="#eef3fa">
+    <text x="570" y="100" fill="#ffc060" font-weight="600">BUTTONS</text>
+    <rect x="570" y="112" width="52" height="22" rx="5" fill="#1b2636" stroke="#ffc060"/><text x="578" y="128" font-size="11" font-weight="600">BOOT</text>
+    <text x="570" y="152" font-size="12">press: mute / unmute</text>
+    <text x="570" y="168" font-size="12">double: dismiss (5 min)</text>
+    <text x="570" y="184" font-size="12">hold: ignore that signal</text>
+    <rect x="570" y="204" width="52" height="22" rx="5" fill="#1b2636" stroke="#ffc060"/><text x="582" y="220" font-size="11" font-weight="600">PWR</text>
+    <text x="570" y="244" font-size="12">press: screen off / on</text>
+    <text x="570" y="260" font-size="12">hold 3 s: power off</text>
+    <text x="570" y="276" font-size="11" fill="#91a1b6">(Waveshare 1.69 only)</text>
+  </g>
+</svg>

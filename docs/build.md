@@ -28,7 +28,7 @@ Controls: BOOT short press = next page; hold ~1 s and release = the page's left 
 
 ### Waveshare ESP32-C5-Touch-LCD-1.69 (experimental)
 
-The Waveshare 1.69" touch board (ESP32-C5HR8, 8 MB PSRAM, 16 MB flash, 240 x 280, CST816S touch) runs the full touch UI. It has no RGB LED, and its speaker (through the ES8311 codec) is not driven, so it has no Geiger LED or clicks:
+The Waveshare 1.69" touch board (ESP32-C5HR8, 8 MB PSRAM, 16 MB flash, 240 x 280, CST816S touch) runs the full touch UI, with voice alerts, tones and Geiger clicks on its speaker (ES8311 codec), the PWR key (screen off / hold 3 s to power off) and a LiPo charge indicator from its BQ27220 fuel gauge. It has no RGB LED:
 
 ```powershell
 $defaults = 'sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.cyd-c5;sdkconfig.defaults.waveshare-c5-touch169'
