@@ -75,7 +75,7 @@ static esp_err_t bus_open(void) {
 
 #if CYD_TOUCH_I2C
 /* CST816S: its INT only pulses, so "down" is the finger count read over I2C. */
-static i2c_master_dev_handle_t cst_dev, exio_dev;
+static i2c_master_dev_handle_t cst_dev, exio_dev, gauge_dev;
 i2c_master_bus_handle_t cyd_i2c_bus;
 void cyd_speaker_amp(bool on) {
     const uint8_t out[2] = {0x01, on ? 0x03 : 0x02};   /* output register: P1 touch reset high, P0 amp */
@@ -106,6 +106,10 @@ static void touch_i2c_init(void) {
         i2c_master_transmit(exio, high, 2, 20);
         vTaskDelay(pdMS_TO_TICKS(100));
     }
+    cfg.device_address = 0x55;   /* BQ27220 fuel gauge (only the 1.69 has CYD_TOUCH_I2C) */
+    cfg.scl_speed_hz = 100000;
+    if (i2c_master_bus_add_device(h, &cfg, &gauge_dev) != ESP_OK) gauge_dev = NULL;
+    cfg.scl_speed_hz = 400000;
     cfg.device_address = 0x15;
     if (i2c_master_bus_add_device(h, &cfg, &cst_dev) != ESP_OK) { cst_dev = NULL; return; }
     const uint8_t no_sleep[2] = {0xFE, 0x01};   /* DisAutoSleep: an asleep CST816S NACKs every read */
@@ -117,10 +121,35 @@ bool cyd_power_key(void) {
     if (!exio_dev || i2c_master_transmit_receive(exio_dev, &reg, 1, &in, 1, 20) != ESP_OK) return false;
     return !(in & 0x10);
 }
+static bool gauge_u16(uint8_t reg, uint16_t *value) {
+    uint8_t d[2];
+    if (i2c_master_transmit_receive(gauge_dev, &reg, 1, d, 2, 20) != ESP_OK) return false;
+    *value = d[0] | d[1] << 8;
+    return true;
+}
+bool cyd_battery(int64_t now, int *percent, bool *charging) {
+    static int64_t next;
+    static bool present, charge;
+    static int soc;
+    if (gauge_dev && now >= next) {
+        next = now + 5000000;
+        uint16_t status, mv, soc_raw, ma;   /* BatteryStatus 0x0A, Voltage 0x08, StateOfCharge 0x2C, Current 0x0C */
+        if (gauge_u16(0x0A, &status) && gauge_u16(0x08, &mv) && gauge_u16(0x2C, &soc_raw) && gauge_u16(0x0C, &ma)) {
+            present = (status & 0x0008) && mv > 2800 && soc_raw <= 100;   /* BATTPRES and a plausible cell */
+            soc = soc_raw;
+            charge = (int16_t)ma > 0;   /* signed mA: positive while charging */
+        } else present = false;
+    }
+    *percent = soc;
+    *charging = charge;
+    return present;
+}
 #elif CYD_PIN_TP_IRQ >= 0
+bool cyd_battery(int64_t now, int *percent, bool *charging) { return false; }
 bool cyd_power_key(void) { return false; }
 bool cyd_touch_down(void) { return gpio_get_level(CYD_PIN_TP_IRQ) == 0; }
 #else
+bool cyd_battery(int64_t now, int *percent, bool *charging) { return false; }
 bool cyd_power_key(void) { return false; }
 bool cyd_touch_down(void) { return false; }   /* board without a touch panel */
 #endif

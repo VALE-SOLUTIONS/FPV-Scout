@@ -1998,12 +1998,21 @@ static void scout_draw_all(int64_t now) {
                                   "Sweeping control links", "Listening for Remote ID"};
     /* Short screens put the phase on the title row instead of the version. */
     const char *phase = phases[scout.all.phase];
+    /* LiPo boards: the charge replaces the version (portrait); short screens get the icon alone above the phase. */
+    int battery = 0;
+    bool charging = false;
+    const bool on_battery = cyd_battery(now, &battery, &charging);
+    char battery_text[8];
+    snprintf(battery_text, sizeof(battery_text), "%d%%", battery);
+    const char *corner = on_battery ? battery_text : SCOUT_VERSION_LABEL;
+    const uint16_t battery_color = charging ? teal : battery > 50 ? CYD_RGB(0,230,90) :
+                                   battery > 20 ? CYD_RGB(255,210,0) : CYD_RGB(255,70,60);
+    const int corner_x = width-(SCOUT_NARROW ? 8 : 16)-cyd_label_width(corner,CYD_FONT_SMALL);
     const scout_bg_label_t heading[] = {
         {16,9,"SignalScout",white,CYD_FONT_TITLE},
         SCOUT_SHORT ? (scout_bg_label_t){width-16-cyd_label_width(phase,CYD_FONT_SMALL),14,phase,muted,CYD_FONT_SMALL} :
             /* Narrow (172 px): an 8 px margin keeps the version clear of the 106-px "SignalScout" title. */
-            (scout_bg_label_t){width-(SCOUT_NARROW ? 8 : 16)-cyd_label_width(SCOUT_VERSION_LABEL,CYD_FONT_SMALL),14,
-                               SCOUT_VERSION_LABEL,muted,CYD_FONT_SMALL},
+            (scout_bg_label_t){corner_x,14,corner,on_battery ? battery_color : muted,CYD_FONT_SMALL},
         {16,35,SCOUT_SHORT ? "" : phase,muted,CYD_FONT_SMALL},
     };
     /* Narrow panels split each result over two lines instead of "label / MHz". */
@@ -2039,6 +2048,14 @@ static void scout_draw_all(int64_t now) {
     const bool full = buffered || scout_menu_stale;
     scout_background(0,full ? height : row_y,bg,heading,sizeof(heading)/sizeof(heading[0]));
     scout_menu_stale = false;
+    if (on_battery) {   /* battery outline + nub, filled to the charge */
+        const int bw = 18, bh = 9, bx = SCOUT_SHORT ? width-16-bw-2 : corner_x-bw-8, by = SCOUT_SHORT ? 2 : 15;
+        cyd_fill(bx, by, bw, 1, muted); cyd_fill(bx, by+bh-1, bw, 1, muted);
+        cyd_fill(bx, by, 1, bh, muted); cyd_fill(bx+bw-1, by, 1, bh, muted);
+        cyd_fill(bx+bw, by+2, 2, bh-4, muted);
+        const int fill = (bw-4) * (battery < 0 ? 0 : battery > 100 ? 100 : battery) / 100;
+        cyd_fill(bx+2, by+2, fill < 1 ? 1 : fill, bh-4, battery_color);
+    }
     for (unsigned i = 0; i < sizeof(names)/sizeof(names[0]); ++i) {
         const int y = row_y + (int)i * row_pitch;
         const bool detected = results[i][0] != '\0';

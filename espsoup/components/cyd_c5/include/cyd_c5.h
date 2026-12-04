@@ -116,6 +116,10 @@ void cyd_audio_stop(void);               /* drop every queued phrase (the clip p
 
 /* PWR key (Waveshare 1.69: TCA9554 P4, read over I2C): true while pressed; false on other boards. */
 bool cyd_power_key(void);
+/* LiPo battery (Waveshare 1.69: BQ27220 fuel gauge at I2C 0x55). True with a battery fitted:
+ * state of charge 0..100 % and whether it is charging. Cached; the gauge is read at most every 5 s.
+ * False on boards without a battery input. */
+bool cyd_battery(int64_t now, int *percent, bool *charging);
 /* Panel sleep with the backlight off (SLPIN), or awake again (SLPOUT, backlight on). */
 void cyd_display_sleep(bool sleep);
 
