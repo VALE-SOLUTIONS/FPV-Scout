@@ -36,6 +36,17 @@ menu "NM-CYD-C5 display"
             (not a radio-capture pad 0-5/9/12; TX 11 if the encoder push switch
             is not used).
 
+    config CYD_C5_VIBRATION_GPIO
+        int "Vibration motor GPIO (-1 = none)"
+        range -1 28
+        default -1
+        help
+            A coin vibration motor switched by a transistor or logic-level MOSFET
+            module on this pin (high = on), e.g. IO4 on the RockBase CYD's P1 /
+            LP-UART header. Do not run a motor straight from the pin: it draws
+            more current than a GPIO can supply. Buzzes on alerts, and optionally
+            on every Geiger flash (Alerts > Vibration).
+
     config CYD_C5_SOUND_DEFAULT
         bool "Geiger clicks on by default"
         default n

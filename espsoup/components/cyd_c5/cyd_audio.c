@@ -16,7 +16,7 @@
 #define RATE 16000
 #define CHUNK 256
 #define IDLE_OFF_MS 1500        /* amplifier off after this long without sound (no hiss) */
-#define CLICK_SAMPLES (RATE * 17 / 1000)
+#define CLICK_SAMPLES (RATE * 40 / 1000)   /* the longest pack (Warble) */
 #define GAP_SAMPLES (RATE * 70 / 1000)   /* pause between the words of a phrase */
 #define PHRASE_END 0xFF
 
@@ -106,11 +106,28 @@ static void play_clip(unsigned id) {
 /* Geiger click pitch per signal kind (cyd_signal_t): analog, digital, control link, Remote ID. */
 static const uint16_t click_hz[5] = {2500, 2500, 3300, 1800, 4200};
 
+/* The sound packs (the watch's geiger.h): pitch at age_us into the click, 0 = silent. */
+static unsigned pack_hz(unsigned pack, unsigned base, unsigned age_us) {
+    switch (pack) {
+    case CYD_CLICK_CRICKET: return age_us % 10000 >= 6000 ? 0 : base + 400 - age_us % 10000 * 400 / 6000;
+    case CYD_CLICK_SCRITCH: { unsigned h = (age_us / 2000 + 1) * 2654435761u; h ^= h >> 13; return base - 400 + h % 801; }
+    case CYD_CLICK_WARBLE: { const unsigned p = age_us / 2000 % 8, tri = p < 4 ? p : 7 - p; return base - 300 + tri * 200; }
+    case CYD_CLICK_TICKING: return base + 200;
+    default: return base;
+    }
+}
 static void play_click(unsigned kind) {
+    static const uint16_t ms[CYD_CLICK_PACKS] = {17, 28, 20, 40, 4};   /* Classic, Cricket, Scritch, Warble, Ticking */
     int16_t pcm[CLICK_SAMPLES];
-    const unsigned hz = click_hz[kind < 5 ? kind : 0];
-    for (unsigned i = 0; i < CLICK_SAMPLES; i++) pcm[i] = (i * hz * 2 / RATE) & 1 ? -6000 : 6000;
-    out(pcm, CLICK_SAMPLES);
+    const unsigned pack = cyd_click_pack_get(), base = click_hz[kind < 5 ? kind : 0];
+    const unsigned n = RATE * ms[pack < CYD_CLICK_PACKS ? pack : 0] / 1000;
+    uint32_t phase = 0;   /* half-periods, scaled by RATE */
+    for (unsigned i = 0; i < n; i++) {
+        const unsigned hz = pack_hz(pack, base, i * 1000000u / RATE);
+        phase += hz * 2;
+        pcm[i] = !hz ? 0 : (phase / RATE) & 1 ? -6000 : 6000;
+    }
+    out(pcm, n);
 }
 
 /* A sine from start_hz to end_hz over ms milliseconds, with 5 ms ramps (no clicks at the edges). */
@@ -197,7 +214,7 @@ bool cyd_audio_init(void) {
     if (!ready) { printf("SCOUT audio codec not answering\n"); goto fail; }
     cyd_speaker_amp(false);
     queue = xQueueCreate(48, 1);
-    if (queue && xTaskCreate(audio_task, "scout_audio", 3072, NULL, 3, NULL) == pdPASS) return true;
+    if (queue && xTaskCreate(audio_task, "scout_audio", 4096, NULL, 3, NULL) == pdPASS) return true;
     if (queue) { vQueueDelete(queue); queue = NULL; }
 fail:
     i2s_del_channel(tx);

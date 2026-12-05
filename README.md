@@ -65,11 +65,11 @@ Each callout is **type + confidence**, never a frequency:
 |---|---|
 | "Analog F P V" · "Digital video" · "D J I video" · "Walksnail video" · "E-L-R-S control link" · "D J I control link" · "Remote I D drone" | "Contact imminent" › "In close proximity" › "Likely" › "Possible" |
 
-Each type also has its own tone (digital video plays a rising chime).
+Each type also has its own tone (digital video plays a rising chime). **Test alerts** says *"Voice alert test."*, and on a battery the 1.69 warns *"Warning. Battery low."* at 15 % (every 5 min) and *"Warning. Battery critical."* at 5 % (every minute), unless it's charging.
 
 ## Settings
 
-Open **Alerts** from the menu, or **Settings** for everything else. Changing a setting never sets off an alert; use **Test alerts** to hear and see them.
+Open **Alerts** from the menu or **Settings → Alerts & Sound**; **Settings** holds everything else. On small screens the list continues on a second page: tap **More**. Changing a setting never sets off an alert; use **Test alerts** to hear and see them.
 
 **Alerts**
 
@@ -78,10 +78,14 @@ Open **Alerts** from the menu, or **Settings** for everything else. Changing a s
 | Voice | On / Off | Spoken callouts (Waveshare 1.69) |
 | Voice repeat | Single / Continuous / Limited | *Single* = once per contact · *Continuous* = every 10 s · *Limited* = every N minutes |
 | Repeat every | 1 / 2 / 5 / 10 / 15 min | Shown only for *Limited* |
+| Callout style | Detailed / Simple | *Detailed*: "Analog F P V. Likely." · *Simple*: "Analog video signal detected." (no confidence) |
 | Geiger clicks | On / Off | Click rate follows signal quality |
+| Click sound | Classic / Cricket / Scritch / Warble / Ticking | Short clicks · three quick chirps · raspy chatter · rising and falling notes · short dry ticks |
 | Screen flash | On / Off | Coloured edge flash, like a "hit" indicator |
 | LED | On / Off | Boards with an RGB LED |
-| Volume | Low / Medium / High | |
+| Volume | Low / Medium / High | Speaker volume on the 1.69; click length on buzzer boards |
+| Vibration | Off / Alerts / + Geiger | Boards with a vibration motor (set `CYD_C5_VIBRATION_GPIO`, e.g. IO4 on the CYD, through a MOSFET module). 1 buzz for *possible* / *likely*, 2 for *close*, 3 long ones for *imminent*; *+ Geiger* adds a short buzz per click. Keeps buzzing when muted |
+| Vibration level | Low / Medium / High | Motor strength (41 / 68 / 100 % PWM); each buzz starts with a short full-power kick so the motor always spins up |
 | Sensitivity | Low / Medium / High | **Low** = only *close* and *imminent* · **Medium** = from *likely* · **High** = everything, including *possible* |
 
 **Settings** has a page per signal (Analog, with **Auto rescan**; Digital; Control; Remote ID), **Calibration** (record a known-clean reference per signal type, see the [calibration guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Signal-Calibration)) and **Display**:

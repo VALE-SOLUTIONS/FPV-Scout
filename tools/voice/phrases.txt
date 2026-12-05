@@ -18,3 +18,11 @@ MUTED|Alerts muted.
 UNMUTED|Alerts on.
 POWER_OFF|Powering down.
 REACKNOWLEDGED|Alert reacknowledged.
+# From the AMOLED watch: the test line, battery warnings and the Simple callout style.
+VOICE_TEST|Voice alert test.
+BATTERY_LOW|Warning. Battery low.
+BATTERY_CRITICAL|Warning. Battery critical.
+SIMPLE_ANALOG|Analog video signal detected.
+SIMPLE_DIGITAL|Digital radio activity.
+SIMPLE_CONTROL|Control link activity.
+SIMPLE_REMOTE|Remote identification received.

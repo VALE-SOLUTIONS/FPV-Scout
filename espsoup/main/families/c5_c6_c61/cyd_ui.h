@@ -361,11 +361,16 @@ static void scout_full_set(unsigned view) {
 #define SCOUT_BACKGROUND_PAGE(p) ((p) == SCOUT_MENU || (p) == SCOUT_SETTINGS || (p) == SCOUT_ALERTS || \
                                   (p) == SCOUT_SIGNAL_LOG || (p) == SCOUT_DISPLAY || (p) == SCOUT_SIGNAL_SETTINGS)
 static bool scout_page_restart;   /* scout_reopen_page: restart the scan even between background pages */
+/* A touch starting this soon after a page opens is ignored: a resistive panel can bounce as the finger
+ * lifts, and that bounce would tap whatever the new page has under the old button. */
+#define SCOUT_PAGE_QUIET_US 300000
+static int64_t scout_touch_quiet_until;
 static void scout_open_page(unsigned page) {
     if (scout.page == SCOUT_BENCH && !scout_bench_close()) {
         scout.dirty = true;
         return;
     }
+    scout_touch_quiet_until = esp_timer_get_time() + SCOUT_PAGE_QUIET_US;
     scout_full_set(SCOUT_FULL_NONE);   /* leaving the scan page restores the user's orientation */
     /* The menu's all-signal scan keeps running under the menu, Settings, Alerts and the Signal Log:
      * moving between those leaves it alone. Opening a detail page (video, control, Remote ID, ...)

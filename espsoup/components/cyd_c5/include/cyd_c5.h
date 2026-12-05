@@ -109,6 +109,17 @@ static inline int cyd_height(void) { return cyd_landscape() ? CYD_W : CYD_H; }
  * signal kind (cyd_signal_t); a phrase queues behind the one playing. */
 #define CYD_AUDIO_TONE(kind) (0xF0 + (kind))
 bool cyd_audio_init(void);
+/* Buzzer clicks (CONFIG_CYD_C5_BUZZER_GPIO): volume 0..2 lengthens each click. A no-op without a buzzer pin. */
+void cyd_indicator_sound(unsigned volume);
+/* Geiger click sound packs (from the AMOLED watch), on the buzzer pin and the codec alike. */
+enum { CYD_CLICK_CLASSIC, CYD_CLICK_CRICKET, CYD_CLICK_SCRITCH, CYD_CLICK_WARBLE, CYD_CLICK_TICKING, CYD_CLICK_PACKS };
+void cyd_click_pack(unsigned pack);
+unsigned cyd_click_pack_get(void);
+/* Vibration motor (CONFIG_CYD_C5_VIBRATION_GPIO): a pattern of pulses (replaces the one running), and
+ * whether every Geiger flash also gives a short buzz. No-ops without a motor pin. */
+void cyd_vibrate(unsigned pulses, unsigned on_ms);
+void cyd_vibrate_geiger(bool on);
+void cyd_vibrate_level(unsigned level);   /* strength 0 low, 1 medium, 2 high */
 void cyd_audio_say(const uint8_t *clips, unsigned count);
 void cyd_audio_click(unsigned kind);   /* one Geiger click, pitched by signal kind; skipped during a phrase */
 void cyd_audio_volume(unsigned level);   /* 0 low, 1 medium, 2 high */
